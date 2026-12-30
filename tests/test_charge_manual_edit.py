@@ -6,12 +6,13 @@ type the price of a real, measured session. Gating on it would have handed out t
 SoC the car reported, to be rewritten by a form. Hence `manual_entry`, and hence the second half
 of these tests, which check what the edit REFUSES rather than what it changes.
 
-The other half is the display: a typed-in charge carries no SoC, and the card used to draw the
+The other half is the display: a typed-in charge carries no SoC, and its card used to draw the
 missing value as a measured `0.0% → 0.0%` with a yellow `+0.0%` beside it.
 
 Poller schema + db_reader on a tmp DB → CI-safe.
 """
 import pathlib
+import re
 
 import pytest
 
@@ -122,8 +123,8 @@ def test_edit_refuses_a_measured_charge(tmp_path, monkeypatch):
     assert after == before             # nothing moved
 
 
-def test_end_time_gives_the_card_a_duration(tmp_path, monkeypatch):
-    """An end time the user finally gets to enter has to produce the ⏱ duration too, or the card
+def test_end_time_gives_the_charge_a_duration(tmp_path, monkeypatch):
+    """An end time the user finally gets to enter has to produce the duration too, or the page
     prints two times with nothing between them."""
     pdb = _setup(tmp_path, monkeypatch)
     cid = db_reader.add_manual_charge("2026-07-02T04:45:00+00:00", 46.3)
@@ -158,7 +159,8 @@ def test_edited_charge_still_counts_in_the_totals(tmp_path, monkeypatch):
 jinja2 = pytest.importorskip("jinja2", reason="needs jinja2 to render the partial")
 
 
-def _card(**over):
+def _charge_row(**over):
+    """The charge as a row of the list or of the calendar (charge_row.html)."""
     c = {"id": 1, "started_at": "2026-07-02T06:45:00+02:00", "ended_at": "2026-07-02T06:45:00+02:00",
          "start_soc": None, "end_soc": None, "energy_added_kwh": 46.3, "cost": 14.0,
          "duration_min": None, "max_power_kw": None, "charge_type": "AC", "location_type": "MANUAL",
@@ -168,75 +170,92 @@ def _card(**over):
     env.filters["money"] = lambda v: f"{v:.2f} €"
     env.filters["dec"] = lambda v, n=1: "\u2014" if v is None else f"{float(v):.{n}f}"
     env.filters["end_time"] = lambda end, start: end[11:16]
-    return env.get_template("partials/charge_card.html").render(
-        # `gross_kwh_ok` is a template GLOBAL in the app (templates.env.globals), not a route
-        # variable — that is what stopped the pencil vanishing from the day drawer. A test
-        # environment has to mirror it, or the card renders against a Jinja that does not
-        # have it.
-        gross_kwh_ok=lambda: True,
+    return env.get_template("partials/charge_row.html").render(
+        # The templates that include the row import the icons; `charge_energy` and `charge_is_dc` are
+        # template GLOBALS in the app (templates.env.globals), so a test environment has to mirror them.
+        line=env.get_template("partials/_line_icons.html").module,
         charge_energy=db_reader.charge_energy_view, charge_is_dc=db_reader.charge_is_dc,
-        billed_kwh=db_reader._billed_kwh,
-        billed_basis=db_reader.billed_basis,
-        solar_kwh_ok=lambda: True, solar_mode_on=lambda: False,
-        # The price box is labelled in the reader's own money, so every context that
-        # renders this card carries the currency — including the four routes that did not.
-        currency=db_reader.CURRENCIES["EUR"],
         c=c, t=lambda k: k, charge_types=db_reader.CHARGE_TYPES,
         fmt_dur=lambda v: "—" if v is None else f"{v:.0f} min")
+
+
+def _page(tmp_path, monkeypatch, **over):
+    """The charge's own page as it is served, with the edit form in it. Typed in unless `over` says not."""
+    pytest.importorskip("httpx", reason="Starlette's TestClient is built on httpx")
+    import main
+    from starlette.testclient import TestClient
+    pdb = _setup(tmp_path, monkeypatch)
+    db_reader.set_timezone("UTC")
+    db_reader.set_setting("setup_complete", "1")
+    c = {"id": 1, "vehicle_id": 1, "started_at": "2026-07-02T06:45:00+00:00", "ended_at": "2026-07-02T06:45:00+00:00",
+         "energy_added_kwh": 46.3, "cost": 14.0, "charge_type": "AC", "location_type": "MANUAL",
+         "manual_entry": 1}
+    c.update(over)
+    pdb._conn.execute(f"INSERT INTO charges ({','.join(c)}) VALUES ({','.join('?' * len(c))})", tuple(c.values()))
+    pdb._conn.commit()
+    return TestClient(main.app).get("/charges/1").text
+
+
+def _value(html, name):
+    """What the edit form's field opens on."""
+    return re.search(rf'<input id="ce-{name}"[^>]* value="([^"]*)"', html).group(1)
 
 
 def test_missing_soc_is_not_drawn_as_zero(tmp_path, monkeypatch):
     """@adoewa's screenshot: SOC 0.0% → 0.0%, +0.0%, on a charge that never carried a SoC.
     Correct values, invented measurement."""
-    out = _card()
+    out = _charge_row()
     assert "0.0%" not in out
     assert "+0.0" not in out
     assert "soc_unknown_hint" in out          # the em dash carries the explanation
-    assert "soc-bar" not in out               # and no gain bar is painted
+    assert "charge-track" not in out          # and no gain bar is painted
+    assert "data-charge-soc" not in _page(tmp_path, monkeypatch)      # nor on its page
 
 
 def test_known_soc_still_shows_the_numbers_and_the_bar(tmp_path, monkeypatch):
-    out = _card(start_soc=18.0, end_soc=80.0)
-    assert "18.0%" in out and "80.0%" in out
-    assert "+62.0" in out
-    assert "soc-bar" in out
+    out = _charge_row(start_soc=18.0, end_soc=80.0)
+    assert "18.0% → 80.0%" in out
+    assert "charge-track" in out
+    page = _page(tmp_path, monkeypatch, start_soc=18.0, end_soc=80.0)
+    assert "18.0% → 80.0%" in page and "data-charge-soc" in page
+    assert "+62.0" in out or "+62.0" in page
 
 
 def test_a_real_zero_soc_is_still_shown(tmp_path, monkeypatch):
     """0 is a legitimate reading — only None is unknown. `or 0` could not tell them apart, which
     is exactly how the invented value got in."""
-    out = _card(start_soc=0.0, end_soc=12.0)
-    assert "0.0%" in out and "12.0%" in out
+    out = _charge_row(start_soc=0.0, end_soc=12.0)
+    assert "0.0% → 12.0%" in out
     assert "soc_unknown_hint" not in out
+    assert "0.0% → 12.0%" in _page(tmp_path, monkeypatch, start_soc=0.0, end_soc=12.0)
 
 
 def test_edit_form_is_offered_on_a_typed_in_charge(tmp_path, monkeypatch):
-    out = _card()
-    assert 'hx-post="api/charges/1/edit"' in out
-    for field in ('name="date"', 'name="time"', 'name="end_date"', 'name="end_time"',
-                  'name="energy"', 'name="cost"', 'name="start_soc"', 'name="end_soc"',
-                  'name="charge_type"'):
+    out = _page(tmp_path, monkeypatch)
+    assert re.search(r"TYPED = (1|true), api = 'api/charges/1/'", out) and "jobs.push(['edit'," in out
+    for field in ('name="start"', 'name="end"', 'name="energy"', 'name="cost"', 'name="start_soc"',
+                  'name="end_soc"', 'name="type"'):
         assert field in out
 
 
 def test_edit_form_is_absent_on_a_measured_charge(tmp_path, monkeypatch):
     """The UI must not offer what the backend would refuse."""
-    out = _card(manual_entry=0, start_soc=40.0, end_soc=72.0, duration_min=90.0)
-    assert "/edit" not in out
-    assert 'name="start_soc"' not in out
+    out = _page(tmp_path, monkeypatch, manual_entry=0, start_soc=40.0, end_soc=72.0, duration_min=90.0)
+    assert "TYPED = false" in out             # which is what keeps the form from posting to /edit
+    for field in ("start", "end", "energy", "start_soc", "end_soc"):
+        assert f'name="{field}"' not in out
 
 
 def test_edit_form_is_prefilled_with_what_is_there(tmp_path, monkeypatch):
-    out = _card(start_soc=18.0, end_soc=80.0, ended_at="2026-07-02T08:15:00+02:00")
-    assert 'value="2026-07-02"' in out         # date
-    assert 'value="06:45"' in out              # start time
-    assert 'value="08:15"' in out              # end time, since it differs from the start
-    assert 'value="46.30"' in out              # energy
-    assert 'value="18.0"' in out and 'value="80.0"' in out
+    out = _page(tmp_path, monkeypatch, start_soc=18.0, end_soc=80.0, ended_at="2026-07-02T08:15:00+00:00")
+    assert _value(out, "start") == "2026-07-02T06:45"
+    assert _value(out, "end") == "2026-07-02T08:15"        # since it differs from the start
+    assert _value(out, "energy") == "46.30"
+    assert (_value(out, "start_soc"), _value(out, "end_soc")) == ("18.0", "80.0")
 
 
 def test_absent_end_is_not_prefilled_as_the_start(tmp_path, monkeypatch):
     """add_manual_charge stores ended_at = started_at when no end is known. Showing that back as
     an end time would turn "unknown" into a claim the charge lasted zero minutes."""
-    out = _card()                              # started_at == ended_at
-    assert out.count('value="06:45"') == 1     # the start only
+    out = _page(tmp_path, monkeypatch)         # started_at == ended_at
+    assert (_value(out, "start"), _value(out, "end")) == ("2026-07-02T06:45", "")     # the start only

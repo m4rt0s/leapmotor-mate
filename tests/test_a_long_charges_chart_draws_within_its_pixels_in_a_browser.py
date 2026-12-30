@@ -56,7 +56,7 @@ _DRAWN = """(cid) => { const el = document.getElementById('pc-' + cid), labels =
 
 def _drawn(browser, url, cid, width):
     page = browser.new_page(viewport={"width": width, "height": 900})
-    assert page.goto(f"{url}/charges?highlight={cid}").status == 200
+    assert page.goto(f"{url}/charges/{cid}").status == 200
     page.wait_for_function(f"() => document.getElementById('pc-{cid}') && document.getElementById('pc-{cid}')._c")
     return page.evaluate(_DRAWN, cid)
 

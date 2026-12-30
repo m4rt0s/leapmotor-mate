@@ -1,4 +1,4 @@
-"""The €/kWh on a charge card names the kilowatt-hours underneath it.
+"""The €/kWh on a charge's page names the kilowatt-hours underneath it.
 
 @Tommy73LMB05, #346: an HPC session read **17,45 €**, **+41,2 kWh In der Batterie (DC)**,
 **0,37 €/kWh** — and the Overview's *Ø-Preis in der Batterie* read **0,405**. Both figures are
@@ -26,7 +26,7 @@ STARTED = dt.datetime(2026, 9, 26, 16, 15, tzinfo=dt.timezone.utc)
 
 
 def _page(tmp_path, monkeypatch, **charge):
-    """The Charges page as it is served, with one charge on it."""
+    """The page of the only charge there is, as it is served."""
     pytest.importorskip("httpx", reason="Starlette's TestClient is built on httpx")
     pytest.importorskip("fastapi")
     path = str(tmp_path / "t.db")
@@ -48,33 +48,30 @@ def _page(tmp_path, monkeypatch, **charge):
     monkeypatch.setattr(db_reader, "DB_PATH", path)
     import main
     from starlette.testclient import TestClient
-    # The card lives in the day panel the Charges page fetches by htmx — the very panel in his
-    # screenshot ("26 Sep 2026 · 2 Ladevorgänge"), not in the page's own HTML.
-    return TestClient(main.app).get("/api/charges/calendar/day?year=2026&month=9&day=26").text
+    return TestClient(main.app).get("/charges/1").text
 
 
 def _rate_line(html):
-    """The €/kWh line of the cost cell, as one string."""
+    """The €/kWh under the Cost figure and the word after it, as one string."""
     import re
-    # Anchored on the cost cell's own id. The gross-kWh block under the energy card carries the
-    # same inline style and comes FIRST in the page, and it says "delivered" all by itself — a
-    # loose search matched that instead and reported the rate as labelled when it was not.
-    cell = re.search(r'<div id="cost-1".*?(?=<div id="(?!cost-1)|\Z)', html, re.S)
-    assert cell, "the charge card has no cost cell"
-    m = re.search(r'<div style="font-size:10px;color:var\(--muted\);font-weight:400">(.*?)</div>',
-                  cell.group(0), re.S)
-    assert m, "the cost cell shows no €/kWh line at all"
+    # Anchored on the Cost figure. The Energy figure comes FIRST in the page and says "delivered" or
+    # "battery" all by itself — a loose search matched that instead and reported the rate as labelled
+    # when it was not.
+    cell = re.search(r'<dt>Cost</dt>(.*?)</div>', html, re.S)
+    assert cell, "the charge's page has no cost figure"
     # VISIBLE text only. The label's own tooltip explains the difference, so it names both
     # "delivered" and "battery" — asserted against the raw markup, every assertion below passes
     # whatever the label says, which is exactly how a wrong label survived its first test.
-    return " ".join(re.sub(r"<[^>]+>", " ", m.group(1)).split())
+    m = re.search(r"\S+ €/kWh.*", " ".join(re.sub(r"<[^>]+>", " ", cell.group(1)).split()))
+    assert m, "the cost figure shows no €/kWh at all"
+    return m.group(0)
 
 
 def test_a_typed_charger_figure_is_named_on_the_rate(tmp_path, monkeypatch):
     """His case: the column's own kWh, typed in. 17,45 / 47,28 — not the 41,2 printed beside it."""
     html = _page(tmp_path, monkeypatch, gross_kwh=47.28)
     line = _rate_line(html)
-    assert "0.37" in line, f"the rate is not the one on his card: {line!r}"
+    assert "0.37" in line, f"the rate is not the one on his charge: {line!r}"
     assert "delivered" in line.lower(), \
         f"the rate divides by the 47.28 kWh the charger delivered and does not say so: {line!r}"
 
@@ -83,7 +80,7 @@ def test_a_battery_only_charge_says_battery(tmp_path, monkeypatch):
     """No meter and nothing typed: the only figure that exists is what reached the pack, and the
     rate divides by THAT. Naming it 'delivered' there would be a second wrong word."""
     line = _rate_line(_page(tmp_path, monkeypatch))
-    assert "0.42" in line, f"17.45 / 41.2 is 0.424, the card shows {line!r}"
+    assert "0.42" in line, f"17.45 / 41.2 is 0.424, the page shows {line!r}"
     assert "batter" in line.lower(), f"the rate divides by the battery kWh and does not say so: {line!r}"
 
 

@@ -6,7 +6,7 @@ disappears for good on the test instance, and on production the months stop goin
 
 One cause underneath both. Clicking a day is REMEMBERED (sessionStorage), and from then on
 base.html adds `open_day` to every calendar request for that month — so the response renders the
-day drawer INLINE, which reaches `charge_card.html`, which prints `currency.symbol`. The
+day drawer INLINE, which reached the charge's card, which printed `currency.symbol`. The
 calendar's own context never carried a currency, so it was a 500. htmx swaps nothing on a 500,
 which is why nothing appeared and nothing said why: the remembered day kept re-arming it on
 every reload. On production the remembered day was in an OLDER month, so only paging back broke.
@@ -32,7 +32,7 @@ class _Quiet(jinja2.Undefined):
     """The page drags in the whole chrome; only what is asserted on matters here.
 
     ⚠️ It cannot hide the defect under test: `currency.symbol` resolving to nothing would still
-    leave the card in the output, and the assertions are on the card being there at all."""
+    leave the row in the output, and the assertions are on the row being there at all."""
     def __call__(self, *a, **k):
         return self
 
@@ -90,10 +90,9 @@ def _charge(**over):
 
 
 def _drawer(day=8, label="08 Aug 2026"):
-    """What _charges_drawer_ctx hands the drawer: the day's cards and the heading's totals."""
+    """What _charges_drawer_ctx hands the drawer: the day's rows and the heading's totals."""
     charges = [_charge()]
-    return {"charges": charges, "day": day, "day_label": label, "day_totals": db_reader.charges_totals(charges),
-            "drawer_q": f"&year=2026&month=8&day={day}"}
+    return {"charges": charges, "day": day, "day_label": label, "day_totals": db_reader.charges_totals(charges)}
 
 
 def _month_ctx(**over):
@@ -123,28 +122,32 @@ def test_the_grid_renders_the_day_drawer_inline():
     something the inline drawer needs, it surfaces here instead of on someone's Charges page."""
     ctx = _month_ctx(open_day=8, open_to=8, open_drawer=_drawer())
     out = _env(jinja2.Undefined).get_template("partials/charges_calendar_month.html").render(ctx)
-    assert 'name="cost"' in out, "the day's charge card was not drawn"
-    assert "11.32" in out
+    assert 'data-charge-id="7"' in out, "the day's charge row was not drawn"
+    assert "11.32" in out and "+11.3 kWh" in out.split('data-charge-id="7"')[1]
 
 
-def test_and_the_money_actually_reaches_the_card():
+def _edit_form(**over):
+    """The form on a charge's page, where the currency's symbol is printed now, with what that page hands it."""
+    env = _env(jinja2.Undefined)
+    ctx = {"t": lambda k, **kw: k, "c": _charge(), "charge_types": db_reader.CHARGE_TYPES, "charging_places": [],
+           "has_fix": False, "line": env.get_template("partials/_line_icons.html").module, **over}
+    return env.get_template("partials/charge_edit.html").render(ctx)
+
+
+def test_and_the_money_actually_reaches_the_form():
     """The render succeeding is not the point — the symbol has to come out. Asserting only that
     it did not raise would pass on a currency that resolved to nothing."""
-    ctx = _month_ctx(open_day=8, open_to=8, open_drawer=_drawer(),
-                     currency=db_reader.CURRENCIES["PLN"])
-    out = _env(jinja2.Undefined).get_template("partials/charges_calendar_month.html").render(ctx)
+    out = _edit_form(currency=db_reader.CURRENCIES["PLN"])
     import re
-    box = re.search(r'<input[^>]*name="cost"[^>]*>', out)
-    assert box and 'placeholder="zł"' in box.group(0), box and box.group(0)
+    box = re.search(r'<input[^>]*name="cost"[^>]*><span>([^<]*)</span>', out)
+    assert box and box.group(1) == "zł", box and box.group(0)
 
 
-def test_a_calendar_context_without_a_currency_is_the_500_we_had():
-    """The mirror: this is what the route used to hand over, and it must still blow up. A fix that
-    made the template shrug instead would hide the next one."""
-    ctx = _month_ctx(open_day=8, open_to=8, open_drawer=_drawer())
-    ctx.pop("currency")
-    with pytest.raises(jinja2.exceptions.UndefinedError):
-        _env(jinja2.Undefined).get_template("partials/charges_calendar_month.html").render(ctx)
+def test_a_form_without_a_currency_is_the_500_we_had():
+    """The mirror: this is what the calendar's route used to hand over, and it must still blow up. A fix
+    that made the template shrug instead would hide the next one."""
+    with pytest.raises(jinja2.exceptions.UndefinedError, match="currency"):
+        _edit_form()
 
 
 # ── 2. the page carries the grid itself ───────────────────────────────────────
@@ -177,7 +180,7 @@ def test_the_banner_links_to_the_charge_to_confirm():
     reader had to guess the day on the calendar. That is #240 in the reporter's own words."""
     out = _page(unconfirmed=1, unconfirmed_id=42)
     banner = out.split("charges_to_confirm")[0]
-    assert 'href="charges?highlight=42"' in banner, "the banner is not a link to the charge"
+    assert 'href="charges/42"' in banner, "the banner is not a link to the charge"
 
 
 def test_one_charge_is_not_announced_in_the_plural():
@@ -212,9 +215,9 @@ def test_every_language_has_its_own_singular():
 
 
 def test_a_banner_with_no_id_is_not_a_broken_link():
-    """Defensive: if the id ever comes back 0, the banner must not link to `?highlight=0`."""
+    """Defensive: if the id ever comes back 0, the banner must not link to `charges/0`."""
     out = _page(unconfirmed=1, unconfirmed_id=0)
-    assert "highlight=0" not in out
+    assert "charges/0" not in out and "highlight=0" not in out
 
 
 # ── 4. which charge the banner points at ──────────────────────────────────────

@@ -1,11 +1,10 @@
+{% import 'partials/_line_icons.html' as line %}
 {# Several days in the drawer (`range_days`, see _charges_drawer_ctx): one heading with the range's
-   totals, then each day with charges under its own, newest first. A day's date opens that day alone;
-   Expand all opens every row of the range.
+   totals, then each day with charges under its own, newest first. A day's date opens that day alone.
    One data-charges-list around every section, so the © OpenStreetMap credit is printed once. #}
 <div class="mb-4 flex items-center justify-between flex-wrap gap-2">
   <div class="flex items-center gap-2 flex-wrap">
     <span class="text-white font-semibold">{{ range_label }}</span>
-    {% include "partials/_charges_expand_toggle.html" %}
   </div>
   {% include "partials/_charges_day_totals.html" %}
 </div>
@@ -20,7 +19,7 @@
     </div>
     <div class="space-y-2">
       {% for c in d.charges %}
-      {% include "partials/charge_card.html" %}
+      {% include "partials/charge_row.html" %}
       {% endfor %}
     </div>
   </section>

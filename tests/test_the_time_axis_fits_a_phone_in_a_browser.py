@@ -54,7 +54,7 @@ _AXIS = """(id) => { const el = document.getElementById(id);
   return {width: el.clientWidth, labels: xs.map(l => l.text),
           gaps: xs.slice(1).map((l, i) => Math.round(l.box.left - xs[i].box.right))}; }"""
 
-CHARTS = {"charge": ("/charges?highlight=1", "pc-1"), "trip": ("/trips/1", "trip-profile")}
+CHARTS = {"charge": ("/charges/1", "pc-1"), "trip": ("/trips/1", "trip-profile")}
 
 
 def _axis(url, chart, width):

@@ -1,8 +1,7 @@
-"""The chart under an opened charge row comes with a line above it that says what the chart's own readings
+"""A charge's page says, among the figures above its chart, what the chart's own readings
 say: the battery's temperature at the first and the last reading, the outside temperature from its lowest
 to its highest (each one figure when it did not change), and the average of the power readings while the
-current flowed, so neither a pause nor a stretch without readings counts. No reading, no entry; no readings at
-all, no line. The line comes with the chart, from the same readings, so a day of rows asks for nothing more.
+current flowed, so neither a pause nor a stretch without readings counts. No reading, no entry.
 
 Charge 1: an hour at 7 kW, the battery from 23 to 38 °C, the outside air 22 °C throughout.
 Charge 2: the same readings without temperatures. Charge 3: no readings at all.
@@ -40,6 +39,7 @@ def client(tmp_path, monkeypatch):
     c = pdb._conn
     c.execute("INSERT INTO vehicles (id, vin, car_type) VALUES (1,'LFZTEST0000000001','B10')")
     c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('timezone', 'UTC')")
+    c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('setup_complete', '1')")   # or the page is the wizard
     for cid, day, temps in ((1, 3, True), (2, 4, False), (3, 5, None)):
         c.execute(_CHARGE, (cid, _at(day, 8).isoformat(), _at(day, 9).isoformat()))
         if temps is None:
@@ -68,28 +68,32 @@ def client(tmp_path, monkeypatch):
     return _client()
 
 
+_BATTERY, _OUTSIDE = (rf"<dt>({name})</dt><dd>(.*?)</dd>" for name in ("Battery temp", "Outside"))
+_AVERAGE = r'<dd class="charge-basis">([^<]* kW) (on average)</dd>'
+
+
 def _facts(client, cid):
-    html = client.get(f"/api/charge/{cid}/power-chart").text
-    m = re.search(r'<div class="charge-facts[^>]*>(.*?)</div>', html, re.DOTALL)
-    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", p)).strip() for p in re.findall(r"<span>(.*?)</span>", m.group(1))] if m else None
+    """What the page says of the battery's temperature, the outside air and the average power, those it has."""
+    html = client.get(f"/charges/{cid}").text
+    assert 'class="charge-page"' in html
+    return [" ".join(" ".join(m).split()) for fact in (_BATTERY, _OUTSIDE, _AVERAGE) for m in re.findall(fact, html, re.DOTALL)]
 
 
 def test_the_line_says_the_batterys_temperature_the_air_and_the_average_power(client):
-    assert _facts(client, 1) == ["🔋 Battery temp 23 → 38 °C", "🌡 Outside 22 °C", "⚡ 7.0 kW on average"]
+    assert _facts(client, 1) == ["Battery temp 23 → 38 °C", "Outside 22 °C", "7.0 kW on average"]
 
 
 def test_without_temperatures_only_the_average_power(client):
-    assert _facts(client, 2) == ["⚡ 7.0 kW on average"]
+    assert _facts(client, 2) == ["7.0 kW on average"]
 
 
-def test_without_readings_there_is_no_line(client):
-    html = client.get("/api/charge/3/power-chart").text
-    assert "charge-facts" not in html and "No power data" in html
+def test_without_readings_none_of_them_is_there(client):
+    assert _facts(client, 3) == [] and "No power data" in client.get("/charges/3").text
 
 
-def test_the_line_comes_above_the_chart(client):
-    html = client.get("/api/charge/1/power-chart").text
-    assert html.index('class="charge-facts') < html.index('id="pc-1"')
+def test_they_come_above_the_chart(client):
+    html = client.get("/charges/1").text
+    assert all(re.search(fact, html, re.DOTALL).end() < html.index('id="pc-1"') for fact in (_BATTERY, _OUTSIDE, _AVERAGE))
 
 
 def test_an_outside_air_that_changed_is_its_lowest_to_its_highest(client):
@@ -97,35 +101,35 @@ def test_an_outside_air_that_changed_is_its_lowest_to_its_highest(client):
     import sqlite3
     with sqlite3.connect(db_reader.DB_PATH) as c:
         c.execute("UPDATE positions SET outside_temp = 26.4 WHERE recorded_at = ?", (_at(3, 8, 30).isoformat(),))
-    assert _facts(client, 1)[1] == "🌡 Outside 22 – 26.4 °C"
+    assert _facts(client, 1)[1] == "Outside 22 – 26.4 °C"
 
 
 def test_a_battery_that_kept_its_temperature_says_it_once(client):
-    assert _facts(client, 5)[0] == "🔋 Battery temp 25 °C"
+    assert _facts(client, 5)[0] == "Battery temp 25 °C"
 
 
 def test_the_readers_unit(client):
     db_reader.set_setting("unit_system", "imperial_us")
-    assert _facts(client, 1)[:2] == ["🔋 Battery temp 73 → 100 °F", "🌡 Outside 71.6 °F"]
+    assert _facts(client, 1)[:2] == ["Battery temp 73 → 100 °F", "Outside 71.6 °F"]
 
 
 def test_the_average_power_leaves_out_the_pauses(client):
     """Four hours at 5.7 kW, five without current, an hour at 2.0 kW: 5.0 kW.
     A line drawn across the pause would make it 4.4."""
-    assert _facts(client, 6)[-1] == "⚡ 5.0 kW on average"
+    assert _facts(client, 6)[-1] == "5.0 kW on average"
 
 
 def test_readings_missing_from_part_of_a_charge_leave_its_average_alone(client):
     """The hour's 7 kWh is not divided by the minutes that kept their readings: the average is the readings' own."""
-    assert _facts(client, 7)[-1] == "⚡ 7.0 kW on average"
-    assert _facts(client, 8)[-1] == "⚡ 7.0 kW on average"
+    assert _facts(client, 7)[-1] == "7.0 kW on average"
+    assert _facts(client, 8)[-1] == "7.0 kW on average"
 
 
 def test_a_merged_charges_average_is_over_the_whole_session(client):
     """An hour at 7 kW and an hour at 14 kW: 10.5 kW over the whole charge, as the row shows the merged charge,
-    not the first piece's 7 kW; a piece's own chart (a page opened before the merge) keeps the piece's own
-    average; after a split each piece has its own again."""
-    assert _facts(client, 4)[-1] == "⚡ 10.5 kW on average"
-    assert _facts(client, 5)[-1] == "⚡ 14.0 kW on average"
+    not the first piece's 7 kW, and the address of its second piece opens the whole charge; after a split each
+    piece has its own again."""
+    assert _facts(client, 4)[-1] == "10.5 kW on average"
+    assert _facts(client, 5)[-1] == "10.5 kW on average"
     db_reader.unmerge_charges(4)
-    assert _facts(client, 4)[-1] == "⚡ 7.0 kW on average" and _facts(client, 5)[-1] == "⚡ 14.0 kW on average"
+    assert _facts(client, 4)[-1] == "7.0 kW on average" and _facts(client, 5)[-1] == "14.0 kW on average"

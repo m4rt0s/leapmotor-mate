@@ -1,8 +1,8 @@
 """Where a charge happened, as a browser shows it. The OpenStreetMap credit under a list of charges shows while
-a card shows an address from it, also after a card redrew its own 📍 line (✏️, 🔄, assigning a place), which
-no route redraws the list for: only the page's own CSS says whether the credit shows. On a phone the line
-wraps, so the station, its address and a warning beside them are read whole, and its buttons stay on the card;
-why a 🧭 brought no address has a row of its own under them.
+a row shows an address from it, and goes when a charging place names the charge instead: only the page's own CSS
+says whether the credit shows. The charge's page shows it on its map. On a phone the page's line wraps, so the
+station and its address are read whole; a station that could not be taken and an address that was not found say
+why in the form, whose fields and buttons stay on the screen.
 Skips where it cannot run (no playwright, no Chromium), like the other browser tests.
 """
 import sqlite3
@@ -14,7 +14,7 @@ pytest.importorskip("uvicorn", reason="the page has to be SERVED, not rendered i
 sync_api = pytest.importorskip("playwright.sync_api", reason="needs playwright + `playwright install chromium`")
 
 import geohash
-from web_in_a_browser import COUNT_CALENDAR_SWAPS, chromium, seed_database, served, wired
+from web_in_a_browser import COUNT_CALENDAR_SWAPS, chromium, seed_database, served
 
 WORK, SHOP, FAR, NOWHERE = (45.08, 7.69), (45.09, 7.70), (45.10, 7.71), (45.11, 7.72)
 _CHARGE = ("INSERT INTO charges (id, vehicle_id, started_at, ended_at, start_soc, end_soc, energy_added_kwh,"
@@ -46,47 +46,73 @@ def mate(tmp_path_factory):
         yield url, db
 
 
-def _open(browser, url, cid, width=1280):
+def _page(browser, width=1280):
     page = browser.new_page(viewport={"width": width, "height": 900})
-    page.add_init_script(COUNT_CALENDAR_SWAPS)
-    assert page.goto(f"{url}/charges?highlight={cid}").status == 200
-    # The calendar block draws itself again on load: a card touched before that swap is replaced.
-    page.wait_for_function("window.settled >= 1")
-    page.wait_for_load_state("networkidle")
-    page.locator(f"#loc-{cid}").wait_for()
+    page.route("**://*.tile.openstreetmap.org/**", lambda r: r.abort())
     return page
 
 
+def _open_day(page, url, cid):
+    """The calendar opened on the charge's day, alone in it."""
+    page.add_init_script(COUNT_CALENDAR_SWAPS + "; localStorage.setItem('lm_charges_view', 'calendar');")
+    assert page.goto(f"{url}/charges?highlight={cid}").status == 200
+    # The calendar block draws itself again on load: a row read before that swap is replaced.
+    page.wait_for_function("window.settled >= 1")
+    page.locator(f"#charges-day-drawer [data-charge-id='{cid}']").wait_for()
+    return page.locator(f"#charges-day-drawer [data-charge-id='{cid}']").inner_text()
+
+
 def _credit_shown(page):
-    return page.locator("[data-charges-list] [data-address-credit]").is_visible()
+    return page.locator("#charges-day-drawer [data-charges-list] [data-address-credit]").is_visible()
 
 
-def _assign_office(page, cid):
-    wired(page.locator(f"#place-{cid} button")).click()
-    wired(page.locator(f"#place-{cid} select")).select_option("1")
-    page.locator(f"#place-{cid} button[type=submit]").click()
-    page.locator(f"#place-{cid} select").wait_for(state="detached")       # the picker gave way to the line
-    assert "Office ·" in page.locator(f"#place-{cid}").inner_text()
+def _open_charge(page, url, cid, form=False):
+    assert page.goto(f"{url}/charges/{cid}").status == 200
+    if form:
+        page.locator("[data-charge-edit]").first.click()
+        page.locator("#charge-edit[open]").wait_for()
 
 
-def test_the_credit_appears_when_a_card_redraws_its_line_with_an_address(mate):
+def _save(page):
+    with page.expect_navigation():
+        page.locator("#charge-edit [type=submit]").click()
+
+
+def _where(page):
+    return page.locator("[data-charge-where] p").first.inner_text()
+
+
+def _credited_on_the_map(page):
+    credit = page.locator("#charge-map .leaflet-control-attribution")
+    return credit.is_visible() and "© OpenStreetMap" in credit.inner_text()
+
+
+def _assign_office(page, url, cid):
+    _open_charge(page, url, cid, form=True)
+    page.locator("#ce-place").select_option("1")
+    _save(page)
+    assert _where(page).startswith("Office")
+
+
+def test_the_credit_appears_when_a_charge_gets_an_address(mate):
     url, db = mate
     pw, browser = chromium(sync_api)
     try:
-        page = _open(browser, url, 1)
-        assert not _credit_shown(page), "no card shows an address yet"
-        with sqlite3.connect(db) as c:                       # the lookup answers while the page is open
+        page = _page(browser)
+        _open_day(page, url, 1)
+        assert not _credit_shown(page), "no row shows an address yet"
+        with sqlite3.connect(db) as c:                       # the lookup answers
             c.execute(*_address(WORK, "Corso Francia", "Torino"))
-        page.locator("#loc-1 button", has_text="✏️").click()
-        page.locator("#loc-manual-1 input").fill("Colonnina Lingotto")
-        page.locator("#loc-manual-1 input").press("Enter")
-        page.locator("#loc-1 [data-address-osm]").wait_for()
-        assert "Colonnina Lingotto" in page.locator("#loc-1").inner_text()
-        assert "Corso Francia, Torino" in page.locator("#loc-1").inner_text()
+        assert "Corso Francia, Torino" in _open_day(page, url, 1)
         assert _credit_shown(page)
-        _assign_office(page, 1)
-        assert "Corso Francia, Torino" in page.locator("#loc-1").inner_text(), "the station keeps its address"
-        assert _credit_shown(page)
+        _open_charge(page, url, 1, form=True)
+        page.locator("#ce-station").fill("Colonnina Lingotto")
+        _save(page)
+        assert _where(page) == "Colonnina Lingotto, Corso Francia, Torino"
+        assert page.locator("[data-charge-where] [data-address-osm]").is_visible() and _credited_on_the_map(page)
+        _assign_office(page, url, 1)
+        assert "Corso Francia, Torino" in _where(page), "the charge keeps its address"
+        assert _credited_on_the_map(page)
     finally:
         browser.close()
         pw.stop()
@@ -96,76 +122,81 @@ def test_the_credit_goes_when_the_only_address_gives_way_to_a_place(mate):
     url, _ = mate
     pw, browser = chromium(sync_api)
     try:
-        page = _open(browser, url, 2)
-        assert "Via Po, Torino" in page.locator("#loc-2").inner_text() and _credit_shown(page)
-        _assign_office(page, 2)
-        assert "Via Po" not in page.locator("#loc-2").inner_text()
+        page = _page(browser)
+        assert "Via Po, Torino" in _open_day(page, url, 2) and _credit_shown(page)
+        _assign_office(page, url, 2)
+        row = _open_day(page, url, 2)
+        assert "Office" in row and "Via Po" not in row
         assert not _credit_shown(page)
     finally:
         browser.close()
         pw.stop()
 
 
-_LINE = """id => {
-  const card = document.querySelector(`#charge-card-${id}`).getBoundingClientRect();
-  const loc = document.querySelector(`#loc-${id}`);
+_LINE = """() => {
+  const card = document.querySelector('[data-charge-where]').getBoundingClientRect(), p = document.querySelector('[data-charge-where] p');
   const inside = r => r.width > 0 && r.left >= card.left - 0.5 && r.right <= card.right + 0.5;
-  const texts = [...loc.querySelectorAll(':scope > span')];
-  return {texts: texts.length, whole: texts.every(e => e.scrollWidth <= e.clientWidth && inside(e.getBoundingClientRect())),
-          buttons: [...loc.querySelectorAll(':scope > button')].map(b => inside(b.getBoundingClientRect()))}; }"""
+  const texts = [...p.querySelectorAll(':scope > span')];
+  return {texts: texts.length, whole: p.scrollWidth <= p.clientWidth && texts.every(e => inside(e.getBoundingClientRect()))}; }"""
+
+# What the form shows by a field, all of it within the form's own width.
+_IN_THE_FORM = """selectors => {
+  const form = document.querySelector('#charge-edit').getBoundingClientRect();
+  return selectors.map(s => document.querySelector('#charge-edit ' + s).getBoundingClientRect())
+    .map(r => r.width > 0 && r.left >= form.left - 0.5 && r.right <= form.right + 0.5 && form.right <= innerWidth); }"""
 
 
-def test_on_a_phone_the_line_wraps_and_its_buttons_stay_on_the_card(mate):
+def test_on_a_phone_the_line_wraps_and_its_buttons_stay_on_the_screen(mate):
     url, _ = mate
     pw, browser = chromium(sync_api)
     try:
-        page = _open(browser, url, 3, width=390)
-        assert "Ionity Area di Servizio · " + ", ".join(_LONG) in page.locator("#loc-3").inner_text().replace("\n", " ")
-        line = page.evaluate(_LINE, 3)
-        assert line == {"texts": 1, "whole": True, "buttons": [True, True]}, line
+        page = _page(browser, width=390)
+        _open_charge(page, url, 3, form=True)
+        assert _where(page).replace("\n", " ") == "Ionity Area di Servizio, " + ", ".join(_LONG)
+        assert page.evaluate(_LINE) == {"texts": 2, "whole": True}
+        assert page.evaluate(_IN_THE_FORM, ["#ce-station", "[data-look-up=locate]"]) == [True, True]
     finally:
         browser.close()
         pw.stop()
 
 
 def test_on_a_phone_a_warning_leaves_the_name_whole(mate):
-    """An OCM id typed into ✏️ without the OCM key answers with a warning, and nothing is written."""
-    url, _ = mate
+    """An OCM id typed as the station without the OCM key answers with a warning, and nothing is written."""
+    url, db = mate
     pw, browser = chromium(sync_api)
     try:
-        page = _open(browser, url, 3, width=390)
-        page.locator("#loc-3 button", has_text="✏️").click()
-        page.locator("#loc-manual-3 input").fill("OCM-123456")
-        page.locator("#loc-manual-3 input").press("Enter")
-        page.locator("#loc-3 .text-amber-400").wait_for()
-        page.locator("#loc-manual-3").wait_for(state="hidden")      # htmx settled: the form has its new classes
-        line = page.evaluate(_LINE, 3)
-        assert line == {"texts": 2, "whole": True, "buttons": [True, True]}, line
+        page = _page(browser, width=390)
+        _open_charge(page, url, 3, form=True)
+        page.locator("#ce-station").fill("OCM-123456")
+        page.locator("#charge-edit [type=submit]").click()
+        page.locator("#charge-edit .sheet-error:not(:empty)").wait_for()
+        assert page.locator("#charge-edit[open]").count() == 1
+        assert page.evaluate(_IN_THE_FORM, [".sheet-error", "#ce-station", "[type=submit]"]) == [True, True, True]
+        with sqlite3.connect(db) as c:
+            assert c.execute("SELECT location_name FROM charges WHERE id = 3").fetchone() == ("Ionity Area di Servizio",)
+        assert page.evaluate(_LINE) == {"texts": 2, "whole": True}
     finally:
         browser.close()
         pw.stop()
 
 
-_BELOW = """id => {
-  const said = document.querySelector(`#loc-${id} [data-place-lookup-said]`).getBoundingClientRect();
-  return [...document.querySelectorAll(`#loc-${id} > button, #loc-${id} > span:not([data-place-lookup-said])`)]
-    .every(e => e.getBoundingClientRect().bottom <= said.top + 0.5); }"""
+_BELOW = """() => {
+  const button = document.querySelector('[data-look-up=address]'), said = button.nextElementSibling;
+  return button.getBoundingClientRect().bottom <= said.getBoundingClientRect().top + 0.5; }"""
 
 
-def test_on_a_phone_why_the_compass_brought_no_address_has_a_row_of_its_own(mate):
-    """The served web has no network, so the 🧭 fails and says how: under the name and the buttons, not between."""
+def test_on_a_phone_why_the_look_up_brought_no_address_has_a_row_of_its_own(mate):
+    """The served web has no network, so the look-up fails and says how: under its button, not beside it."""
     url, _ = mate
     pw, browser = chromium(sync_api)
     try:
-        page = _open(browser, url, 4, width=390)
-        page.locator("#loc-4 button[hx-post$='/address']").click()
-        page.locator("#loc-4 [data-place-lookup-said]").wait_for()
-        # htmx keeps the old line's attributes, its style included, until the swap has settled
-        page.wait_for_function("() => !document.querySelector('#loc-4').matches('.htmx-swapping, .htmx-settling')")
-        assert "Asking Nominatim failed: " in page.locator("#loc-4 [data-place-lookup-said]").inner_text()
-        line = page.evaluate(_LINE, 4)
-        assert line == {"texts": 2, "whole": True, "buttons": [True, True, True]}, line
-        assert page.evaluate(_BELOW, 4)
+        page = _page(browser, width=390)
+        _open_charge(page, url, 4, form=True)
+        page.locator("[data-look-up=address]").click()
+        page.locator("[data-look-up=address] + .sheet-found", has_text="Asking Nominatim failed: ").wait_for()
+        assert page.evaluate(_IN_THE_FORM, ["[data-look-up=address]", "[data-look-up=address] + .sheet-found",
+                                            "[data-look-up=locate]"]) == [True, True, True]
+        assert page.evaluate(_BELOW)
     finally:
         browser.close()
         pw.stop()

@@ -65,6 +65,7 @@ def _open(browser, url):
     """The page, after the calendar block's own load."""
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.add_init_script(COUNT_CALENDAR_SWAPS)
+    page.add_init_script("localStorage.setItem('lm_charges_view', 'calendar')")      # the charges open on their list
     assert page.goto(url).status == 200
     page.wait_for_function("window.settled >= 1")
     return page

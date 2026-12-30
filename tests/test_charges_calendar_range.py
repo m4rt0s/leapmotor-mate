@@ -1,5 +1,5 @@
 """The Charges calendar opens a range of days, as the Trips one does: one heading with the range's totals,
-then each day with charges under its own heading and its own cards, newest first. Rendered through both
+then each day with charges under its own heading and its own rows, newest first. Rendered through both
 routes that draw the drawer — its own endpoint and the month view opened on the range — because both must
 print the same thing.
 
@@ -44,17 +44,17 @@ def _drawer(client, **params):
     return client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, **params}).text
 
 
-def _cards(html):
+def _rows(html):
     return re.findall(r'data-charge-id="(\d+)"', html)
 
 
 def test_the_range_has_one_heading_then_a_heading_per_day_newest_first(client):
     html = _drawer(client, day=3, to_day=5)
-    heading = _text(re.sub(r"<span data-charges-expand.*?</button>\s*</span>", "", html.split('<div class="space-y-4">', 1)[0], flags=re.DOTALL))
+    heading = _text(html.split('<div class="space-y-4">', 1)[0])
     assert heading.startswith("03 – 05 Jul 2026 3 sessions"), heading
     assert re.findall(r'data-cal-day="(\d+)"', html) == ["5", "3"]       # 4 July charged nothing
-    assert _cards(html) == ["3", "2", "1"]
-    assert "06 Jul" not in html and "4" not in _cards(html)
+    assert _rows(html) == ["3", "2", "1"]
+    assert "06 Jul" not in html and "4" not in _rows(html)
 
 
 def test_the_range_adds_up_its_days(client):
@@ -106,14 +106,5 @@ def test_the_station_filter_holds_across_the_range(client, monkeypatch):
     monkeypatch.setattr(db_reader, "_filter_by_station", narrow)
     html = _drawer(client, day=3, to_day=5, station="home")
     assert seen and set(seen) == {"home"}
-    assert _cards(html) == ["3", "2"]
-    assert "&station=home" in html                 # the cards' own merge and split keep it
-
-
-def test_a_cards_merge_and_split_carry_the_drawers_days(client):
-    """So the redraw after a merge or split can open the same days again."""
-    c = client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, "day": 3, "to_day": 5})
-    assert c.status_code == 200
-    assert "&year=2026&month=7&day=3&to_day=5" in c.text
-    one = _drawer(client, day=3)
-    assert "&year=2026&month=7&day=3" in one and "to_day" not in one
+    assert _rows(html) == ["3", "2"]
+    assert 'href="charges/3?station=home"' in html     # so the way back from a charge keeps it

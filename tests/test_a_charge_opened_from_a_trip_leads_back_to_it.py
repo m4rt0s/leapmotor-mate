@@ -1,7 +1,7 @@
 """A charge opened from a trip's map leads back to the trip, and the trip still leads back to where it was opened.
 
-The trip's map marks the charges at the stop after it, and each opens on Charges. Under the Home Assistant ingress
-there is no browser back button, and the trip page is in no menu: Charges offers "← Trip" to it. The link carries
+The trip's map marks the charges at the stop after it, and each opens on its own page. Under the Home Assistant ingress
+there is no browser back button, and the trip page is in no menu: the charge's page offers "← Trip" to it. The link carries
 the trip page's own address, its `back` included, so the trip comes back with its own "←" too, as do the ‹ ›
 arrows between trips. Only a trip's own address is taken; the trip page checks its `back` in turn.
 """
@@ -54,7 +54,7 @@ def test_back_from_the_charge_returns_to_the_trip_with_its_own_back(tmp_path, mo
         page.wait_for_url(f"**{ingress}/trips/{trip}?back=*")
         page.locator(".leaflet-marker-icon", has_text="⚡").click()
         page.get_by_text("View charge →").click()
-        page.wait_for_url(f"**{ingress}/charges?highlight={charge}&back=**")
+        page.wait_for_url(f"**{ingress}/charges/{charge}?back=**")
         page.get_by_text("← Trip", exact=True).click()
         page.wait_for_url(f"**{ingress}/trips/{trip}?back=*")
         page.get_by_text("← Overview").click()
@@ -78,3 +78,7 @@ def test_a_back_that_is_not_a_trip_is_ignored(tmp_path, monkeypatch, back):
     _, _, charge = _trip_with_a_charge_after_it(car)
     charges = client.get("/charges", params={"highlight": charge, "back": back}).text
     assert "← Trip<" not in charges
+    page = client.get(f"/charges/{charge}", params={"back": back}).text
+    assert "← Trip<" not in page
+    if back != "trips/1/similar":            # that one is a page of its own, with a "←" of its own
+        assert f'<a href="charges?highlight={charge}" class="charge-nav">' in page, "it leads to the list instead"

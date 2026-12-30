@@ -221,12 +221,14 @@ def test_the_manual_row_shows_the_price_already_typed():
     assert 'value="6.00"' in inp.group(0)
 
 
-def test_the_charge_card_draws_the_same_selector():
-    """The card carried a second copy of the badge and its menu; a fix to one copy is a fix the
-    other forgets. It includes the one partial now."""
-    card = _render("partials/charge_card.html", c=_charge(location_type=None, cost=15.0, cost_manual=1))
-    assert "charge_manual" in _badge(card)
-    assert 'hx-post="api/charges/1/cost"' in _menu(card)
+def test_a_charges_row_and_form_say_the_same():
+    """The row names it Manual, as the badge does, and does not ask for a type; its form opens on the price that was typed,
+    which goes to the same route."""
+    c = _charge(location_type=None, cost=15.0, cost_manual=1)
+    row = _render("partials/charge_row.html", c=c)
+    assert "charge_manual" in row and "charge_unconfirmed" not in row
+    form = _render("partials/charge_edit.html", c=c)
+    assert re.search(r'<input id="ce-cost"[^>]* value="15.00"', form) and "jobs.push(['cost'," in form
 
 
 def test_the_pencil_refreshes_the_badge_too():
@@ -245,7 +247,7 @@ def test_the_search_offers_manual_among_the_types():
                    page="charges", version="test", demo=False)
     select = re.search(r'<select name="type".*?</select>', html, re.S)
     assert select, "no type filter"
-    assert re.search(r'<option value="MANUAL">\s*✎ charge_manual\s*</option>', select.group(0))
+    assert re.search(r'<option value="MANUAL">\s*charge_manual\s*</option>', select.group(0))
 
 
 def _home_public(html):

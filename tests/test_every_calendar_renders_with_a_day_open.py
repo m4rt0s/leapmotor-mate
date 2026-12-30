@@ -132,7 +132,7 @@ def test_no_calendar_still_ships_a_bare_placeholder():
     the ?highlight= scroll hangs off — but nothing on the page depends on that request returning
     any more. A wrapper that still shipped only `…` is the #240 shape waiting to happen again."""
     tpl = pathlib.Path(__file__).resolve().parent.parent / "web" / "templates"
-    pages = {"charges.html": "charges-calendar-month-wrap",
+    pages = {"partials/charges_history.html": "charges-calendar-month-wrap",
              "trips.html": "trips-calendar-month-wrap",
              "fuel.html": "fuel-calendar-wrap",
              "wallbox.html": "wallbox-calendar-month-wrap"}
@@ -171,7 +171,7 @@ def test_the_grid_really_lands_inside_the_wrapper(tmp_path):
     env.globals["dist_val"] = lambda v, n=1: v
 
     MARK = "GRID-WAS-HERE"
-    pages = {"charges.html": "charges-calendar-month-wrap",
+    pages = {"partials/charges_history.html": "charges-calendar-month-wrap",
              "trips.html": "trips-calendar-month-wrap",
              "fuel.html": "fuel-calendar-wrap",
              "wallbox.html": "wallbox-calendar-month-wrap"}

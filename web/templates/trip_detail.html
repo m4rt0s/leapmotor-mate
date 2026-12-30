@@ -563,7 +563,7 @@
         const popup = '<div style="min-width:160px">'
           + '<b>' + (c.location_name ? c.location_name.replace(/</g, '&lt;') : '{{ t('map_unnamed_station') }}') + '</b><br>'
           + c.kwh + ' kWh' + (c.cost_fmt != null ? ' · ' + c.cost_fmt : '') + '<hr style="margin:6px 0;border-color:var(--line)">'
-          + '<a href="charges?highlight=' + c.id + '&amp;back=' + {{ here|urlencode|tojson }} + '" style="color:var(--amber);font-weight:600;text-decoration:none">'
+          + '<a href="charges/' + c.id + '?back=' + {{ here|urlencode|tojson }} + '" style="color:var(--amber);font-weight:600;text-decoration:none">'
           + '{{ t('trip_charge_view') }}</a></div>';
         L.marker([c.latitude, c.longitude], {icon: chargeIcon}).addTo(map).bindPopup(popup);
       });

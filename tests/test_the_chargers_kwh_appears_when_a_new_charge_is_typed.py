@@ -1,11 +1,11 @@
 """D#505 @synb10se — the charger's-kWh field appears as soon as a just-recorded charge gets its type.
 
-A charge Mate has just recorded is born with no type (`location_type` NULL), and the card offers the
-charger's own kWh only on a charge that has one. The owner opens the day, picks the type (DC) and
-types the price: the type menu and the cost cell redraw, but the field stayed missing until the day
-was drawn again (another date in the calendar, then back) — the card had no element for the type
-route to redraw. The card now always carries the slot of the typed-kWh fields, and every route that
-changes the type redraws it.
+A charge Mate has just recorded is born with no type (`location_type` NULL), and the charger's own kWh
+is offered only on a charge that has one. The owner opened the day, picked the type (DC) and typed the
+price, but the field stayed missing until the day was drawn again (another date in the calendar, then
+back): nothing on the page answered to the type. The edit form of the charge's page now always carries
+the field, with the types it is for, and shows it as the type is chosen; and every route that changes
+the type still answers with the slot of the typed-kWh fields.
 
 Through the real routes, on a temp DB with the charge as Mate records it.
 """
@@ -15,7 +15,6 @@ import sqlite3
 import db as poller_db
 import db_reader
 import pytest
-from web_in_a_browser import wired
 
 STAMP_START, STAMP_END = "2026-11-27T17:04:00+00:00", "2026-11-27T17:49:00+00:00"   # 18:04 Rome
 
@@ -43,28 +42,30 @@ def cli(tmp_path, monkeypatch):
     return TestClient(main.app)
 
 
-def _day(cli) -> str:
-    return cli.get("/api/charges/calendar/day", params={"year": 2026, "month": 11, "day": 27}).text
+def _offered_for(cli) -> set:
+    """The types the edit form of the charge's page offers the charger's kWh for."""
+    page = cli.get("/charges/1").text
+    m = re.search(r'<div class="sheet-field" data-for="([^"]*)"><label for="ce-gross">', page)
+    assert m, "no field in the form for the type to bring"
+    return set(m.group(1).split())
 
 
 def _oob_slot(html: str) -> str:
     m = re.search(r'<div id="typed-kwh-1"[^>]*hx-swap-oob="true"[^>]*>', html)
-    assert m, "the response does not redraw the typed-kWh slot of the card"
+    assert m, "the response does not carry the typed-kWh slot"
     return html[m.start():]
 
 
-def test_the_card_of_an_untyped_charge_carries_the_slot_the_type_route_redraws(cli):
-    html = _day(cli)
-    assert 'id="typed-kwh-1"' in html, "no element on the card for the type route to redraw"
-    assert 'name="gross_kwh"' not in html          # untyped: still not offered, as before
+def test_the_form_of_an_untyped_charge_carries_the_field_the_type_brings(cli):
+    assert _offered_for(cli) == set(db_reader.CHARGE_TYPES)       # not NONE: untyped, still not offered, as before
 
 
 def test_picking_the_type_brings_the_field_without_redrawing_the_day(cli):
     out = cli.post("/api/charges/1/type", data={"location_type": "FAST"}).text   # the menu's "⚡ DC"
     assert 'name="gross_kwh"' in _oob_slot(out), \
         "the type is set, but the charger's-kWh field only appears after the day is drawn again"
-    # The redrawn slot holds what a fresh drawing of the day holds.
-    assert 'id="gk-1"' in _day(cli)
+    # The slot offers what a fresh drawing of the charge's page offers.
+    assert "FAST" in _offered_for(cli)
     # One cost cell, not two: the slot must not bring its own copy of the one the route already sends.
     assert out.count('id="cost-1"') == 1
 
@@ -82,9 +83,9 @@ def test_assigning_a_place_that_types_the_charge_brings_the_field_too(cli):
     assert out.text.count('id="cost-1"') == 1
 
 
-def test_in_the_page_picking_dc_shows_the_pencil_without_leaving_the_day(cli, tmp_path):
-    """What @synb10se did, in a browser: open the day, pick ⚡ DC from the type menu; the pencil for
-    the charger's kWh is on the card at once."""
+def test_in_the_page_picking_dc_shows_the_field_without_leaving_the_form(cli, tmp_path):
+    """What @synb10se did, in a browser: open the charge, pick DC; the field for the charger's kWh is
+    there at once, and what is typed in it is saved together with the type."""
     pw = pytest.importorskip("playwright.sync_api")
     db_reader.set_setting("language", "en")
     with pw.sync_playwright() as p:
@@ -102,22 +103,27 @@ def test_in_the_page_picking_dc_shows_the_pencil_without_leaving_the_day(cli, tm
             route.fulfill(status=r.status_code, body=r.content,
                           headers={"content-type": r.headers.get("content-type", "text/html")})
         page.route("**/*", serve)
-        page.goto("http://mate.test/charges?highlight=1")
-        page.wait_for_selector("#typed-kwh-1", state="attached")
-        assert page.locator("#gk-1").count() == 0
-        wired(page.locator("#ct-menu-1 form:has(input[value=FAST]) button")).evaluate("b => b.click()")
-        page.wait_for_selector("#gk-1", state="attached", timeout=5000)
-        assert page.locator("#typed-kwh-1").count() == 1 and page.locator("#cost-1").count() == 1
+        page.goto("http://mate.test/charges/1")
+        page.locator("[data-charge-edit=type]").click()
+        assert page.locator("#ce-gross").is_hidden()
+        page.locator("#charge-edit [name=type][value=FAST]").check(force=True)
+        assert page.locator("#ce-gross").is_visible()
+        assert page.locator("#ce-gross").count() == 1 and page.locator("#ce-cost").count() == 1
+        page.locator("#ce-gross").fill("25")
+        with page.expect_navigation():
+            page.locator("#charge-edit [type=submit]").click()
+        saved = db_reader.get_charge(1)
+        assert (saved["location_type"], saved["gross_kwh"]) == ("FAST", 25.0)
         assert errors == []
         browser.close()
 
 
 def test_re_tagging_to_home_under_solar_pricing_takes_the_field_away_again(cli):
-    """The slot follows the type both ways: under solar pricing a Home charge does not offer it."""
+    """The field follows the type both ways: under solar pricing a Home charge does not offer it."""
     import json
     db_reader.set_setting("cost_modes", json.dumps({"HOME": "solar_manual"}))
     assert 'name="gross_kwh"' in _oob_slot(
         cli.post("/api/charges/1/type", data={"location_type": "FAST"}).text)
     out = cli.post("/api/charges/1/type", data={"location_type": "HOME"}).text
     assert 'name="gross_kwh"' not in _oob_slot(out)
-    assert 'name="gross_kwh"' not in _day(cli)
+    assert _offered_for(cli) == set(db_reader.CHARGE_TYPES) - {"HOME"}

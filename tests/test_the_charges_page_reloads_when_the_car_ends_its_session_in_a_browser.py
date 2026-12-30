@@ -6,10 +6,12 @@ once the battery is at the car's limit with nothing going in, while the car hold
 minutes more, and the charge is in the history only when the session closes. So the panel carries the open
 session, and the page reloads once that session is no longer the one in progress: it closed, or the next one
 began between two polls. The reload takes nothing from the reader: it waits, as the idle auto-refresh does, while
-a field is in use or the merge dialog is open, and for as long as a form holds edits that were not sent: a past
-charge typed in and left, also with its form folded away, or a note that is not saved (its save failed, or it was
-changed while the save was on its way). A saved or cancelled note, a figure of the row
-changed and cancelled, and a search hold nothing.
+a field is in use or a dialog is open, so also while a past charge is typed in and left. One that was discarded, and
+a search, hold nothing.
+
+What is written about a charge is in the form of the charge's own page, which does not reload by itself: a note that is
+not saved (its save failed, or it was changed while the save was on its way) stays there, and a saved or cancelled note,
+or a figure changed and cancelled, leaves nothing behind that would hold a reload.
 
 Measured in a real browser, like the other live-panel tests; skips where it cannot run.
 """
@@ -22,7 +24,7 @@ pytest.importorskip("fastapi", reason="web/main.py needs fastapi (absent in the 
 pytest.importorskip("uvicorn", reason="the page has to be SERVED, not rendered in-process")
 sync_api = pytest.importorskip("playwright.sync_api", reason="needs playwright + `playwright install chromium`")
 
-from web_in_a_browser import chromium, seed_database, served, wired
+from web_in_a_browser import chromium, seed_database, served
 
 VIN = "LVIN0000000000001"
 PLUGGED_IN = datetime(2026, 10, 11, 6, 13, tzinfo=timezone.utc)
@@ -40,17 +42,14 @@ _ENDED = ("UPDATE charges SET ended_at=?, end_soc=100, energy_added_kwh=15 WHERE
           ((PLUGGED_IN + timedelta(minutes=51)).isoformat(),))
 _NEXT = ("INSERT INTO charges (id, vehicle_id, started_at, start_soc) VALUES (10, 1, ?, 99.0)",
          ((PLUGGED_IN + timedelta(minutes=52)).isoformat(),))
-# What a reader can be in the middle of: adding a past charge by hand, or the merge dialog, open as its button opens it.
-_BUSY = {"a field in use": ("() => { document.getElementById('manual-charge-form').classList.remove('hidden');"
-                            " document.querySelector('#manual-charge-form [name=energy]').focus({ preventScroll: true }) }",
-                            "() => document.activeElement.blur()"),
-         "the merge dialog open": ("() => { document.getElementById('charge-merge-modal').style.display = 'flex' }",
-                                   "() => { document.getElementById('charge-merge-modal').style.display = 'none' }")}
+# What a reader can be in the middle of: a word to search for.
+_BUSY = {"a field in use": ("() => document.getElementById('charges-search-q').focus({ preventScroll: true })",
+                            "() => document.activeElement.blur()")}
 
 def _a_charge_in_progress():
     rows = [("INSERT INTO settings (key, value) VALUES ('timezone', 'UTC')", ()),
             ("INSERT INTO charges (id, vehicle_id, started_at, ended_at, start_soc, end_soc, energy_added_kwh, location_type)"
-             " VALUES (8, 1, ?, ?, 40, 80, 20, 'PUBLIC')", (YESTERDAY.isoformat(), (YESTERDAY + timedelta(hours=2)).isoformat())),
+             " VALUES (8, 1, ?, ?, 40, 80, 20, 'AC')", (YESTERDAY.isoformat(), (YESTERDAY + timedelta(hours=2)).isoformat())),
             ("INSERT INTO charges (id, vehicle_id, started_at, start_soc) VALUES (9, 1, ?, 77.1)",
              (PLUGGED_IN.isoformat(),))]
     for k in range(6):
@@ -149,17 +148,15 @@ def test_the_reload_waits_for_a_reader_in_the_middle_of_something(mate, busy):
 
 @pytest.fixture
 def charges(mate):
-    """The Charges page with the charge in progress, the day of the finished charge open, and what ends the charge."""
+    """The Charges page with the charge in progress, and what ends the charge."""
     url, db = mate
     pw, browser = chromium(sync_api)
     try:
         page = browser.new_page()
         page.clock.install()
-        assert page.goto(f"{url}/charges?month={YESTERDAY:%Y-%m}").status == 200
+        assert page.goto(f"{url}/charges").status == 200
         page.wait_for_load_state("networkidle")       # the calendar draws itself again once loaded
-        page.locator(f'.cal-day[hx-get$="&day={YESTERDAY.day}"]').first.click()
-        page.wait_for_selector("#charges-day-drawer details.charge-card")
-        page.evaluate("() => { document.querySelector('#charges-day-drawer details.charge-card').open = true; window.stays = 1 }")
+        page.evaluate("() => { window.stays = 1 }")
 
         def ends():
             _write(db, *_ENDED)
@@ -170,12 +167,43 @@ def charges(mate):
         pw.stop()
 
 
-def _idle(page):
-    page.clock.fast_forward("00:21")
+@pytest.fixture
+def charge(mate):
+    """The finished charge's own page with its form open, and what ends the charge in progress."""
+    url, db = mate
+    pw, browser = chromium(sync_api)
+    try:
+        page = browser.new_page()
+        page.route("**://*.tile.openstreetmap.org/**", lambda r: r.abort())
+        page.clock.install()
+        assert page.goto(f"{url}/charges/8").status == 200
+        page.wait_for_load_state("networkidle")
+        page.evaluate("() => { window.stays = 1 }")
+        _edit(page)
+        yield page, lambda: _write(db, *_ENDED)
+    finally:
+        browser.close()
+        pw.stop()
 
 
-def _stays(page):
-    _idle(page)
+def _edit(page):
+    page.locator("button[data-charge-edit]").first.click()
+    page.wait_for_selector("#charge-edit[open]")
+
+
+def _cancel(page, form="#charge-edit"):
+    """Cancel, twice: with something typed it asks once."""
+    page.click(f"{form} footer [data-sheet-close]")
+    page.click(f"{form} footer [data-sheet-close]")
+    assert page.locator(form).is_hidden()
+
+
+def _idle(page, time="00:21"):
+    page.clock.fast_forward(time)
+
+
+def _stays(page, time="00:21"):
+    _idle(page, time)
     page.wait_for_timeout(1500)
     return page.evaluate("() => window.stays") == 1
 
@@ -191,9 +219,20 @@ def _left(page):
 
 
 def _a_note(page, text):
-    wired(page.locator("#cnote-edit-8")).click()
-    page.fill("#cnote-8", text)
+    page.fill("#ce-note", text)
     _left(page)
+
+
+def _held(page):
+    """Whether what is on the page holds a reload once the reader is idle."""
+    _idle(page)
+    page.wait_for_timeout(200)                # what the jump of the clock itself sets off, a scroll say, is activity
+    _idle(page)
+    return not page.evaluate("() => lmMayReload()")
+
+
+# Longer than the 30 s after which a page that reloads itself does.
+_LONG = "00:31"
 
 
 @pytest.mark.parametrize("folded", [False, True], ids=["left open", "its form folded away"])
@@ -209,69 +248,68 @@ def test_a_past_charge_typed_in_and_left_holds_the_reload(charges, folded):
     assert page.input_value("#manual-charge-form [name=energy]") == "12.34"
 
 
-def test_a_note_that_is_not_saved_holds_the_reload_and_a_saved_one_lets_it_go(charges):
-    page, ends = charges
+def test_a_note_that_is_not_saved_stays_and_a_saved_one_is_drawn(charge):
+    page, ends = charge
     _a_note(page, "in the shade")
     ends()
-    assert _stays(page), "the end of the charge took a note that was not saved"
-    assert page.input_value("#cnote-8") == "in the shade"
-    with page.expect_response("**/api/charges/8/note"):
-        page.click("#cnote-form-8 button[type=submit]")
-    _left(page)
-    page.clock.fast_forward("00:10")          # the panel's own poll falls here; it and the scroll it sets off are activity
-    page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(200)
-    assert _reloads(page)
-    assert page.text_content("#cnote-line-8 span") == "in the shade"
+    assert _stays(page, _LONG), "the end of the charge took a note that was not saved"
+    assert page.input_value("#ce-note") == "in the shade"
+    with page.expect_event("load"):
+        page.click("#charge-edit [type=submit]")
+    assert page.text_content("[data-charge-note]") == "in the shade"
+    assert not _held(page)
 
 
-def test_a_cancelled_note_holds_nothing(charges):
-    page, ends = charges
+def test_a_cancelled_note_holds_nothing(charge):
+    page, ends = charge
     _a_note(page, "in the shade")
-    page.click("#cnote-form-8 button[type=button]")
     ends()
-    assert _reloads(page)
+    assert _held(page)
+    _cancel(page)
+    assert not _held(page)
 
 
-@pytest.mark.parametrize("box, field", [("cm-form-8", "cost"), ("gk-form-8", "gross_kwh")],
-                         ids=["the cost", "the energy delivered"])
-def test_a_figure_of_the_row_changed_and_cancelled_holds_nothing(charges, box, field):
-    page, ends = charges
-    page.evaluate("id => document.getElementById(id).classList.remove('hidden')", box)
-    drawn = page.input_value(f"#{box} [name={field}]")
-    page.fill(f"#{box} [name={field}]", "7.5")
-    page.click(f"#{box} button[type=button]")
-    assert page.input_value(f"#{box} [name={field}]") == drawn, "Cancel left the figure that was typed"
+@pytest.mark.parametrize("field", ["cost", "gross"], ids=["the cost", "the energy delivered"])
+def test_a_figure_changed_and_cancelled_holds_nothing(charge, field):
+    page, ends = charge
+    drawn = page.input_value(f"#ce-{field}")
+    page.fill(f"#ce-{field}", "7.5")
+    _cancel(page)
     ends()
-    assert _reloads(page)
+    assert not _held(page)
+    _edit(page)
+    assert page.input_value(f"#ce-{field}") == drawn, "Cancel left the figure that was typed"
 
 
-def test_a_note_whose_save_failed_holds_the_reload(charges):
-    page, ends = charges
+def test_a_note_whose_save_failed_stays(charge):
+    page, ends = charge
     page.route("**/api/charges/8/note", lambda route: route.fulfill(status=500, body="no"))
     _a_note(page, "in the shade")
     with page.expect_response("**/api/charges/8/note"):
-        page.click("#cnote-form-8 button[type=submit]")
+        page.click("#charge-edit [type=submit]")
     _left(page)
     ends()
-    assert _stays(page), "a save that failed let the page reload over the note"
-    assert page.input_value("#cnote-8") == "in the shade"
+    assert _stays(page, _LONG), "a save that failed let the page reload over the note"
+    assert page.locator("#charge-edit").is_visible() and page.input_value("#ce-note") == "in the shade"
 
 
-def test_a_note_changed_while_its_save_is_on_its_way_holds_the_reload(charges):
-    page, ends = charges
+def test_a_note_changed_while_its_save_is_on_its_way_stays(charge):
+    page, ends = charge
     held = []
     page.route("**/api/charges/8/note", lambda route: held.append(route))
     _a_note(page, "in the shade")
-    page.click("#cnote-form-8 button[type=submit]")
-    page.wait_for_function("() => document.querySelector('#cnote-form-8.htmx-request')")
-    page.fill("#cnote-8", "in the shade, slow")
+    page.click("#charge-edit [type=submit]")
+    for _ in range(100):                      # the save, held on its way
+        if held:
+            break
+        page.wait_for_timeout(20)
+    page.fill("#ce-note", "in the shade, slow")
     _left(page)
     with page.expect_response("**/api/charges/8/note"):
         held[0].continue_()
     ends()
-    assert _stays(page), "the answer to the first save let the page reload over the text typed since"
-    assert page.input_value("#cnote-8") == "in the shade, slow"
+    assert _stays(page, _LONG), "the answer to the first save let the page reload over the text typed since"
+    assert page.locator("#charge-edit").is_visible() and page.input_value("#ce-note") == "in the shade, slow"
 
 
 def test_a_search_holds_nothing(charges):

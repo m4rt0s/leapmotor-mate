@@ -45,6 +45,7 @@ def client(tmp_path, monkeypatch):
 def test_the_end_says_its_day_when_it_is_another(client, page):
     rows = _text(client.get(f"/api/{page}/calendar/day", params={"year": 2026, "month": 7, "day": 3}).text)
     for span in ("08:00 → 09:00", "22:30 → 04 Jul 00:30", "12:00 → 05 Jul 05:12"):
+        span = span.replace("→", "–") if page == "charges" else span
         assert re.search(re.escape(span).replace(r"\ ", r"\s+"), rows), (span, rows)
 
 
@@ -59,4 +60,4 @@ def test_an_end_that_does_not_parse_prints_as_it_did(client):
     page = client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, "day": 3})
     assert page.status_code == 200
     rows = _text(page.text)
-    assert "17:00 → 18:00" in rows and "22:30 → 04 Jul 00:30" in rows, rows
+    assert "17:00 – 18:00" in rows and "22:30 – 04 Jul 00:30" in rows, rows

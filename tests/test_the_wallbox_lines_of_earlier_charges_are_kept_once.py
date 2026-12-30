@@ -221,4 +221,4 @@ def test_a_charge_confirmed_as_home_after_the_sweep_draws_its_kept_line(charges,
     main._keep_earlier_wallbox_lines()
     with sqlite3.connect(db_reader.DB_PATH) as c:
         c.execute("UPDATE charges SET location_type = 'HOME' WHERE id = 6")
-    assert _wallbox_line(car.get("/api/charge/6/power-chart")) == "[7.0,7.0,7.2]"
+    assert _wallbox_line(car.get("/charges/6")) == "[7.0,7.0,7.2]"

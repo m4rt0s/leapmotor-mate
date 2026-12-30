@@ -39,7 +39,7 @@ def _wallbox_line(html):
 def test_a_finished_charge_draws_the_line_from_the_kept_readings(car, monkeypatch):
     _charge(car, ended=True)
     monkeypatch.setattr(ha_client, "get_history", lambda *a: pytest.fail("Home Assistant's history was asked"))
-    assert _wallbox_line(car.get("/api/charge/1/power-chart")) == "[7.4,7.5,7.6,7.6]"   # the last reading holds
+    assert _wallbox_line(car.get("/charges/1")) == "[7.4,7.5,7.6,7.6]"   # the last reading holds
 
 
 def test_the_charge_in_progress_draws_it_from_them_too(car, monkeypatch):
@@ -55,4 +55,4 @@ def test_a_charge_with_no_readings_kept_draws_no_wallbox_line(car, monkeypatch):
     monkeypatch.setattr(ha_client, "is_configured", lambda: True)
     monkeypatch.setattr(ha_client, "get_mapping", lambda: {"power": "sensor.wallbox_power"})
     monkeypatch.setattr(ha_client, "get_history", lambda *a: pytest.fail("Home Assistant's history was asked"))
-    assert _wallbox_line(car.get("/api/charge/1/power-chart")) == "[]"
+    assert _wallbox_line(car.get("/charges/1")) == "[]"

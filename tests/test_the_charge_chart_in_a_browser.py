@@ -1,4 +1,4 @@
-"""The chart under a charge is one chart in bands — charging, battery, temperatures — with one
+"""The chart on a charge's page is one chart in bands — charging, battery, temperatures — with one
 hover box across them, like the trip's. The battery band holds the SoC alone: the car's range
 climbs with it through a charge, so its line would only repeat the SoC's. Each line's name above
 its band switches it on and off, a band whose lines are all off folds to its names, and the choice
@@ -26,7 +26,8 @@ PLUGGED_IN = datetime(2026, 9, 29, 19, 0, tzinfo=timezone.utc)
 def _two_charges():
     """Charge 1, an hour at home with every reading of the poll; charge 2, later the same evening, with
     the power and the SoC alone. The first poll of charge 1 has no weather reading yet. Charge 3, the
-    night after, is a slow one whose car counted down from over 18 hours."""
+    night after, is a slow one whose car counted down from over 18 hours. Charge 4, the last, is still
+    running, with the power and the SoC alone: its chart is on the Charges page."""
     charge = ("INSERT INTO charges (id, vehicle_id, started_at, ended_at, start_soc, end_soc, energy_added_kwh,"
               " location_type) VALUES (?,1,?,?,50,62,4.0,'HOME')")
     sample = ("INSERT INTO positions (vehicle_id, recorded_at, charging, charge_voltage_v, charge_current_a, soc,"
@@ -42,6 +43,10 @@ def _two_charges():
     rows.append((charge, (3, night.isoformat(), (night + timedelta(hours=1)).isoformat())))
     for k in range(13):
         rows.append((sample, ((night + timedelta(minutes=5 * k)).isoformat(), 50 + k, None, None, None, 1100 - 5 * k)))
+    running = PLUGGED_IN + timedelta(hours=9)
+    rows.append((charge, (4, running.isoformat(), None)))
+    for k in range(13):
+        rows.append((sample, ((running + timedelta(minutes=5 * k)).isoformat(), 50 + k, None, None, None, None)))
     return rows
 
 
@@ -70,10 +75,9 @@ _STATE = """(cid) => {
 }"""
 
 
-def _open(page, url, cid):
-    """The Charges page on the charge's own day, the row the link meant opened, with its chart."""
-    assert page.goto(f"{url}/charges?highlight={cid}").status == 200
-    page.wait_for_selector(f"#charge-card-{cid}[open]")
+def _open(page, url, cid, path=None):
+    """The charge's own page with its chart, or `path`, another page that draws it."""
+    assert page.goto(f"{url}/{path or f'charges/{cid}'}").status == 200
     page.wait_for_function(f"() => document.getElementById('pc-{cid}') && document.getElementById('pc-{cid}')._c")
     return page.evaluate(_STATE, cid)
 
@@ -168,19 +172,18 @@ def test_a_scale_two_lines_share_stays_while_either_shows(mate):
         pw.stop()
 
 
-def test_two_charts_on_one_page_each_keep_their_own_choice(mate):
-    """Two cards open on one day: a line switched off on one chart stays off after a line is switched
-    off on the other, since each saves its own change into the choice the browser holds, not a copy
-    of it taken when the chart was drawn."""
+def test_two_charts_open_at_once_each_keep_their_own_choice(mate):
+    """A finished charge's page and, in another tab, the running charge's chart on the Charges page: a line
+    switched off on one chart stays off after a line is switched off on the other, since each saves its own
+    change into the choice the browser holds, not a copy of it taken when the chart was drawn."""
     pw, browser = chromium(sync_api)
     try:
-        page = browser.new_page()
+        tabs = browser.new_context()       # one browser: its tabs share what it remembers
+        page, other = tabs.new_page(), tabs.new_page()
         _open(page, mate, 1)
-        page.click('#charge-card-2 > summary')
-        page.locator('#pchart-2').scroll_into_view_if_needed()    # the chart loads once it is seen
-        page.wait_for_function("() => document.getElementById('pc-2') && document.getElementById('pc-2')._c")
+        _open(other, mate, 4, "charges")   # both drawn before either is switched
         first = _click(page, 1, "power")
-        second = _click(page, 2, "soc")
+        second = _click(other, 4, "soc")
         assert "Power" not in first["lines"] and "SOC" in first["lines"]
         assert second["lines"] == ["Power"] and second["legend"]["power"] == ["true", "■"], \
             "the second chart took the first chart's choice as its own, against what its legend says"

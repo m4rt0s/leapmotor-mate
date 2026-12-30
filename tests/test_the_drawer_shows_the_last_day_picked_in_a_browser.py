@@ -45,6 +45,7 @@ def test_a_slow_answer_for_the_day_before_does_not_replace_the_day_picked(mate, 
     pw, browser = chromium(sync_api)
     try:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.add_init_script("localStorage.setItem('lm_charges_view', 'calendar')")      # the charges open on their list
         assert page.goto(f"{mate}/{name}").status == 200
         page.wait_for_load_state("networkidle")
         page.evaluate(_SLOW, 3)

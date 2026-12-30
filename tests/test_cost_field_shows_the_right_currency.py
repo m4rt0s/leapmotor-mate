@@ -87,12 +87,13 @@ def _render(name, currency, **ctx):
 
 
 def _cost_placeholder(html):
-    """The placeholder of the `cost` input, whichever of the three boxes this template holds."""
+    """The money the `cost` input is labelled in, whichever of the boxes this template holds: its placeholder, or
+    the unit printed beside it."""
     import re
-    m = re.search(r'<input[^>]*name="cost"[^>]*>', html)
+    m = re.search(r'(<input[^>]*name="cost"[^>]*>)(?:\s*<span>([^<]*)</span>)?', html)
     assert m, "no cost input in this template"
-    p = re.search(r'placeholder="([^"]*)"', m.group(0))
-    return p.group(1) if p else ""
+    p = re.search(r'placeholder="([^"]*)"', m.group(1))
+    return p.group(1) if p else m.group(2) or ""
 
 
 # ── the "add a past charge" form ──────────────────────────────────────────────
@@ -111,7 +112,7 @@ def test_the_add_form_does_not_print_the_currency_dictionary():
 # ── the two type-and-price boxes ──────────────────────────────────────────────
 
 @pytest.mark.parametrize("template,ctx", [
-    ("partials/charge_card.html", {"c": _charge()}),
+    ("partials/charge_edit.html", {"c": _charge()}),
     ("partials/charge_type_badge.html", {"c": _charge(), "charge": _charge()}),
 ])
 def test_the_price_box_is_labelled_in_the_readers_money(template, ctx):
@@ -124,8 +125,8 @@ def test_the_price_box_is_labelled_in_the_readers_money(template, ctx):
 def test_every_route_that_renders_one_of_these_hands_it_the_currency():
     """🔴 The one-line fix on its own would have broken three pages.
 
-    `charge_card.html` and `charge_type_badge.html` are rendered STANDALONE by the search endpoint
-    and by the two type/free toggles, from contexts they build by hand — they inherit nothing from
+    `charge_type_badge.html` is rendered STANDALONE by the two type/free toggles (and the charge card was,
+    by the search endpoint), from contexts they build by hand — they inherit nothing from
     `_ctx`. Naming `currency.symbol` in a partial that is handed no `currency` is an UndefinedError
     at render time, which is a 500 on a page that used to work.
 
@@ -160,9 +161,8 @@ def test_every_route_that_renders_one_of_these_hands_it_the_currency():
         if grown <= wants:
             break
         wants |= grown
-    assert "charge_card.html" in wants and "charge_type_badge.html" in wants
-    assert "charges_calendar_month.html" in wants, \
-        "the closure stopped short: the calendar reaches charge_card through the day drawer"
+    assert "charge_edit.html" in wants and "charge_type_badge.html" in wants
+    assert "charge_detail.html" in wants, "the closure stopped short: a charge's page includes the form that corrects it"
 
     def dict_keys(node):
         return {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
@@ -237,5 +237,5 @@ def test_every_route_that_renders_one_of_these_hands_it_the_currency():
 def test_every_currency_can_label_it():
     """Not one hard-coded symbol left anywhere: each of the fourteen has to come back out."""
     for code, cur in db_reader.CURRENCIES.items():
-        got = _cost_placeholder(_render("partials/charge_card.html", cur, c=_charge()))
+        got = _cost_placeholder(_render("partials/charge_edit.html", cur, c=_charge()))
         assert got == cur["symbol"], f"{code}: expected {cur['symbol']!r}, got {got!r}"

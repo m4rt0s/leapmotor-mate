@@ -2,15 +2,15 @@
 
 A charge has two energies: what the charger delivered (the wallbox counter at home, the charger's
 own display typed in elsewhere — the basis of the cost) and what reached the battery (from the SoC
-difference). The charge card has said both for a long time, in one fixed shape: at home with a meter
+difference). The charge itself has said both for a long time, in one fixed shape: at home with a meter
 the counter leads, "in battery · efficiency" under it; elsewhere the battery leads and a typed figure
 stands on its own line. The Overview's Last-charge tile said only the battery figure, beside a cost
 computed on the other one — a €/kWh that exists nowhere else.
 
 The rule that decides which figure leads lived inline in the card's Jinja, in two partials. It is
-one helper now, `charge_energy_view`, and the card, its gross line and the Overview tile read from
-it. Pinned here: the helper's truth table, the card's render before and after (word for word, from
-the render on `main` before the move), and the tile.
+one helper now, `charge_energy_view`, and the charge's page, its row, its gross line and the Overview
+tile read from it. Pinned here: the helper's truth table, the figures on the charge's page (the words
+and the order the card had), and the tile.
 """
 import re
 import json
@@ -37,7 +37,7 @@ def _public(dc, gross=None):
 def test_at_home_with_a_meter_the_counter_leads_and_the_battery_stands_under_it():
     e = db_reader.charge_energy_view(_home(14.87, 12.6))
     assert (e["headline"], e["headline_kwh"], e["battery_kwh"], e["gross_kwh"]) == ("wallbox", 14.87, 12.6, None)
-    # The unrounded ratio, because the card and the tile each round once for display (dec(0) → 85).
+    # The unrounded ratio, because the page and the tile each round once for display (dec(0) → 85).
     # This pinned 84.7 while `charge_efficiency` still rounded to a tenth first — the very defect
     # @arekm reported on v3.17.4, fixed in de255e8: rounding before the 100 % check moved the check.
     assert e["wallbox_eff"] == pytest.approx(100 * 12.6 / 14.87)
@@ -45,7 +45,7 @@ def test_at_home_with_a_meter_the_counter_leads_and_the_battery_stands_under_it(
 
 
 def test_the_efficiency_is_the_one_definition_the_wallbox_page_reads():
-    """#295 made `charge_efficiency` the only place the ratio is computed and withheld; the card
+    """#295 made `charge_efficiency` the only place the ratio is computed and withheld; the page
     reads it, so a second copy here would be how the two screens drift apart again."""
     for ac, dc in ((25.0, 21.37), (14.87, 12.6), (7.69, 10.03), (10.0, 10.0)):
         assert (db_reader.charge_energy_view(_home(ac, dc))["wallbox_eff"]
@@ -99,7 +99,7 @@ def test_the_meter_leads_over_a_typed_figure_at_home_and_the_typed_figure_is_kep
     """Same order as `_billed_kwh`: the thing that billed you is the thing that delivered. The typed
     figure is still reported, with its own efficiency: the field that holds it may be open on
     screen (typed, then re-tagged to Home), and it must keep saying what it holds. Whether to
-    OFFER the field is the card's decision, not the helper's."""
+    OFFER the field is the form's decision, not the helper's."""
     e = db_reader.charge_energy_view(_home(14.87, 12.6, gross=15.0))
     assert e["headline"] == "wallbox" and e["headline_kwh"] == 14.87
     assert e["gross_kwh"] == 15.0 and e["gross_eff"] == pytest.approx(84.0) \
@@ -111,8 +111,8 @@ def test_a_meter_reading_of_zero_does_not_lead():
     assert e["headline"] == "battery" and e["headline_kwh"] == 12.6
 
 
-def test_the_card_can_reach_it_from_every_context_it_is_rendered_in():
-    """The card is rendered by the page and by two partials that build their context by hand — a
+def test_the_row_can_reach_it_from_every_context_it_is_rendered_in():
+    """The row is rendered by the page and by partials that build their context by hand — a
     value threaded through `_ctx` reaches the page and vanishes from the day drawer. A global."""
     main = (ROOT / "web" / "main.py").read_text()
     assert "charge_energy=db_reader.charge_energy_view," in main
@@ -123,7 +123,7 @@ def test_the_card_can_reach_it_from_every_context_it_is_rendered_in():
 @pytest.fixture
 def mate(tmp_path, monkeypatch):
     """A real Mate over a database of our own. The pages are asked through the app, not the
-    partial alone: the card's energy tile depends on a template GLOBAL, and a test environment
+    partial alone: the charge's energy figure depends on a template GLOBAL, and a test environment
     of its own would pass with the page broken."""
     pytest.importorskip("httpx", reason="Starlette's TestClient is built on httpx")
     import main
@@ -147,93 +147,103 @@ def _charge(pdb, cid, day, batt, *, ac=None, gross=None, ctype="HOME", cost=None
     pdb._conn.commit()
 
 
-def _day(client, day):
-    """One day's cards, the way the Month view's drawer loads them."""
-    return client.get(f"/api/charges/calendar/day?year=2026&month=7&day={day}").text
+def _page(client, cid):
+    """The charge's own page, where every figure of it is."""
+    response = client.get(f"/charges/{cid}", follow_redirects=False)
+    assert response.status_code == 200
+    return response.text
 
 
-def _energy_tile(html):
-    """The opened row's energy line, whitespace collapsed — from the body's start to the first editor
-    or the chart under it."""
-    i = html.index('<div class="charge-body">')
-    block = html[i:html.index('<div id="pchart-', i)]
-    for editor in ('<div id="typed-kwh-', '<div id="gk-','<div id="sk-', '<div style="margin-top:6px;font-size:10px;color:#475569">'):
-        if editor in block:
-            block = block[:block.index(editor)]
-    return " ".join(block.split())
+def _figures(html):
+    """The page's figures, {label: what is read under it}, tags out and whitespace collapsed."""
+    body = html[html.index('<dl class="charge-figures charge-figures-main">'):]
+    return {label.strip(): " ".join(re.sub(r"<[^>]+>", " ", rest).split())
+            for label, rest in re.findall(r"<div><dt>(.*?)</dt>(.*?)</div>", body, re.S)}
 
 
-# The energy lines as the opened row prints them. Word for word: the words are the ones the ENERGY
-# tile of the old card used, and the same figures lead for the same reasons.
-_TILE_HOME_METER = (
-    '<div class="charge-body"> <div class="text-xs text-slate-400"> '
-    '<span><b style="color:var(--amber)">+14.9 kWh</b> '
-    '<span style="font-size:10px;color:var(--blue)" title="Home charges are billed on the '
-    'energy the wallbox drew (AC, conversion losses included), never less than what reached the '
-    'battery.">🔌 wallbox (billed)</span></span> '
-    '<div style="font-size:10px;color:var(--muted)" title="Home charges are billed on the '
-    'energy the wallbox drew (AC, conversion losses included), never less than what reached the '
-    'battery.">🔋 12.6 kWh In battery (DC) · efficiency 85%</div> </div>')
+def _energy(html):
+    """The figures that are about the energy, in the order they are read."""
+    return {k: v for k, v in _figures(html).items()
+            if k in ("Energy", "In battery (DC)", "delivered by the charger")}
+
+
+def _energy_help(html):
+    """What the word under the Energy figure explains."""
+    return re.search(r'<dt>Energy</dt>.*?<span data-tip="([^"]*)"', html, re.S).group(1)
+
+
+def _field(html, name):
+    """One field of the edit form: (the types it is offered for, or None for every one; its value)."""
+    m = re.search(rf'<div class="sheet-field"([^>]*)><label for="ce-{name}">.*?<input id="ce-{name}"[^>]*? value="([^"]*)"',
+                  html, re.S)
+    assert m, f"the form has no {name} field"
+    types = re.search(r'data-for="([^"]*)"', m.group(1))
+    return types and types.group(1).split(), m.group(2)
+
+
+# The energy figures as the page prints them. Word for word: the words are the ones the ENERGY tile of
+# the old card used, and the same figures lead for the same reasons.
+_HOME_METER = {"Energy": "+14.9 kWh wallbox (billed)", "In battery (DC)": "12.6 kWh efficiency 85%"}
+_WALLBOX_HELP = ("Home charges are billed on the energy the wallbox drew (AC, conversion losses included), "
+                 "never less than what reached the battery.")
 _BATTERY_HELP = ('The energy that actually entered the battery (DC). What you draw from the grid is '
                  '~10–15% higher (AC→DC conversion losses); without a wallbox reading, Mate can only '
                  'show this figure.')
-_TILE_BATTERY = (
-    '<div class="charge-body"> <div class="text-xs text-slate-400"> '
-    '<span><b style="color:var(--amber)">+{kwh} kWh</b> '
-    '<span style="font-size:10px;color:var(--muted)" title="' + _BATTERY_HELP + '">'
-    '🔋 In battery (DC)</span></span> </div>')
-_GROSS_LINE = (
-    '<span style="font-size:10px;color:var(--muted)" title="What the charger&#39;s display said: the gross '
-    'kWh, conversion losses included. You type it, because Mate has no meter on a public charger. It '
-    'becomes the charge&#39;s energy, and the cost is computed on it.">🔌 41.50 kWh delivered by the '
-    'charger · efficiency 91% (lost 3.9 kWh)</span>')
 
 
-def test_the_card_at_home_with_a_meter_renders_as_before(mate):
+def test_the_page_at_home_with_a_meter_renders_as_before(mate):
     pdb, client = mate
     _charge(pdb, 1, 3, 12.6, ac=14.87, cost=8.71)
-    html = _day(client, 3)
-    assert _energy_tile(html) == _TILE_HOME_METER
-    assert 'id="gk-form-1"' not in html, "a metered home charge offers no gross field"
+    html = _page(client, 1)
+    assert _energy(html) == _HOME_METER
+    assert _energy_help(html) == _WALLBOX_HELP
+    assert "HOME" not in _field(html, "gross")[0], "a metered home charge offers no gross field"
 
 
-def test_the_card_with_a_typed_figure_renders_as_before(mate):
+def test_the_page_with_a_typed_figure_renders_as_before(mate):
     pdb, client = mate
     _charge(pdb, 2, 4, 37.6, gross=41.5, ctype="AC")
-    html = _day(client, 4)
-    assert _energy_tile(html) == _TILE_BATTERY.format(kwh="37.6")
-    assert _GROSS_LINE in " ".join(html.split())
-    assert 'id="gk-form-2"' in html
+    html = _page(client, 2)
+    assert _energy(html) == {"Energy": "+37.6 kWh In battery (DC)",
+                             "delivered by the charger": "41.50 kWh efficiency 91% (lost 3.9 kWh)"}
+    assert _energy_help(html) == _BATTERY_HELP
+    types, value = _field(html, "gross")
+    assert "AC" in types and value == "41.50"
+    assert "<small>What the charger&#39;s display said: the gross kWh, conversion losses included." in html
 
 
-def test_the_card_with_the_battery_figure_alone_renders_as_before(mate):
+def test_the_page_with_the_battery_figure_alone_renders_as_before(mate):
     pdb, client = mate
     _charge(pdb, 3, 5, 20.0, ctype="AC")
-    html = _day(client, 5)
-    assert _energy_tile(html) == _TILE_BATTERY.format(kwh="20.0")
-    closed = html.split('id="gk-3"', 1)[1].split('id="gk-form-3"', 1)[0]
-    assert "🔌" not in closed, "nothing typed, nothing to read — only the way in"
+    html = _page(client, 3)
+    assert _energy(html) == {"Energy": "+20.0 kWh In battery (DC)"}, "nothing typed, nothing to read"
+    assert _energy_help(html) == _BATTERY_HELP
+    types, value = _field(html, "gross")
+    assert "AC" in types and value == "", "only the way in"
 
 
 def test_under_solar_pricing_a_metered_home_charge_offers_the_solar_field_not_the_gross_one(mate):
     """#272: the two fields are exclusive by construction, keyed on the same decision the helper
-    now makes. The helper knows nothing of solar mode; the card still does."""
+    now makes. The helper knows nothing of solar mode; the form still does."""
     pdb, client = mate
     db_reader.set_setting("cost_modes", json.dumps({"HOME": "solar_manual"}))
     _charge(pdb, 1, 3, 12.6, ac=14.87, cost=8.71)
-    html = _day(client, 3)
-    assert _energy_tile(html) == _TILE_HOME_METER
-    assert 'id="sk-1"' in html and 'id="gk-form-1"' not in html
+    html = _page(client, 1)
+    assert _energy(html) == _HOME_METER
+    assert _field(html, "solar")[0] == ["HOME"] and "HOME" not in _field(html, "gross")[0]
 
 
 def test_under_solar_pricing_an_unmetered_home_charge_says_so_and_offers_neither_field(mate):
+    """The gross field is in the form for the other types, which the owner may pick there; for HOME
+    it is not offered (`data-for` is what shows a field for the type chosen)."""
     pdb, client = mate
     db_reader.set_setting("cost_modes", json.dumps({"HOME": "solar_manual"}))
     _charge(pdb, 4, 6, 12.6, ctype="HOME")
-    html = _day(client, 6)
-    assert _energy_tile(html) == _TILE_BATTERY.format(kwh="12.6")
-    assert "the wallbox did not measure this charge" in html
-    assert 'id="sk-4"' not in html and 'id="gk-form-4"' not in html
+    html = _page(client, 4)
+    assert _energy(html) == {"Energy": "+12.6 kWh In battery (DC)"}
+    assert re.search(r'data-for="HOME">[^<]*the wallbox did not measure this charge', html)
+    types, _ = _field(html, "gross")
+    assert 'id="ce-solar"' not in html and types and "HOME" not in types
 
 
 # ── the Overview's Last-charge tile ────────────────────────────────────────────
@@ -252,14 +262,14 @@ def test_the_tile_at_home_with_a_meter_says_what_was_billed_and_what_reached_the
     assert ">Energy<" in tile and "Energy added" not in tile
 
 
-def test_the_tile_and_the_card_print_the_same_efficiency(mate):
+def test_the_tile_and_the_page_print_the_same_efficiency(mate):
     """Both read `charge_efficiency` through the helper and print it with dec(0) — AC 25 / DC 21.37
     is a charge where two roundings of the same ratio could disagree."""
     pdb, client = mate
     _charge(pdb, 1, 3, 21.37, ac=25.0)
     shown = f"efficiency {db_reader.charge_efficiency(25.0, 21.37):.0f}%"
     assert shown in _last_charge_tile(client.get("/").text)
-    assert shown in _energy_tile(_day(client, 3))
+    assert shown in _energy(_page(client, 1))["In battery (DC)"]
 
 
 def test_the_tile_with_a_typed_figure_says_it_on_its_own_line(mate):
@@ -309,8 +319,8 @@ def test_a_typed_figure_survives_being_re_tagged_to_home(mate):
 
 # ── the rule lives in one place ────────────────────────────────────────────────
 
-@pytest.mark.parametrize("rel", ["partials/charge_card.html", "partials/charge_gross_kwh.html",
-                                 "overview.html"])
+@pytest.mark.parametrize("rel", ["charge_detail.html", "partials/charge_row.html", "partials/charge_edit.html",
+                                 "partials/charge_gross_kwh.html", "overview.html"])
 def test_no_template_computes_the_energy_on_its_own(rel):
     """The rule (which figure leads, whether the efficiency is shown) was inline in two partials
     and drifted between them at exactly 100 %. A template that divides the two columns or tests the
@@ -327,7 +337,7 @@ def _merged(pdb, parent, child, day, batt_parent, batt_child, *, gross=None, ac=
             cost=None):
     """One plug-in the car reported in two pieces, merged the way the owner does it: a meter
     reading (`ac`) on the FIRST piece only — the poller drops an implausible one, and the second
-    piece is left with the battery — and a figure (`gross`) typed on the merged card afterwards,
+    piece is left with the battery — and a figure (`gross`) typed on the merged charge afterwards,
     so it is the whole plug-in's."""
     _charge(pdb, parent, day, batt_parent, ac=ac, ctype=ctype, cost=cost)
     pdb._conn.execute(
@@ -368,7 +378,7 @@ def test_a_merged_charge_the_meter_half_measured_leads_with_what_it_bills(mate):
 
 
 def test_a_figure_typed_on_the_merged_card_keeps_the_cards_usual_shape(mate):
-    """Typed for every piece, it is the billed figure, and the card says it the way it says a typed
+    """Typed for every piece, it is the billed figure, and the page says it the way it says a typed
     figure on any charge: the battery figure leads, the typed one on its own line."""
     pdb, _ = mate
     _merged(pdb, 1, 2, 3, 10.0, 5.0, gross=30.0)
@@ -392,10 +402,7 @@ def test_a_session_merged_in_after_the_figure_was_typed_shows_beside_it(mate):
     assert (e["headline"], e["headline_kwh"], e["battery_kwh"]) == ("delivered", 35.0, 20.0)
     assert e["gross_kwh"] == 30.0
     assert e["gross_eff"] is None and e["gross_lost_kwh"] is None
-    html = _day(mate[1], 3)
-    gross_line = html.split('id="gk-1"')[1].split('id="gk-form-1"')[0]
-    assert "30.00 kWh delivered by the charger" in gross_line
-    assert "efficiency" not in gross_line and "lost" not in gross_line
+    assert _energy(_page(mate[1], 1))["delivered by the charger"] == "30.00 kWh", "no efficiency, no loss"
 
 
 def test_separate_gross_readings_covering_every_piece_have_a_combined_efficiency(mate):
@@ -409,19 +416,23 @@ def test_separate_gross_readings_covering_every_piece_have_a_combined_efficiency
     assert e["gross_kwh"] == 18.0
     assert e["gross_eff"] == pytest.approx(100 * 15 / 18)
     assert e["gross_lost_kwh"] == 3.0
-    assert "18.00 kWh delivered by the charger · efficiency 83% (lost 3.0 kWh)" in _day(client, 3)
+    assert _energy(_page(client, 1))["delivered by the charger"] == "18.00 kWh efficiency 83% (lost 3.0 kWh)"
 
 
-def test_the_card_and_overview_show_only_the_gross_reading_in_effect(mate):
+def test_the_page_and_overview_show_only_the_gross_reading_in_effect(mate):
     pdb, client = mate
     _merged(pdb, 1, 2, 3, 10.0, 5.0)
     assert db_reader.unmerge_charges(1)["ok"]
     db_reader.set_charge_gross_kwh(2, 12.0)
     assert db_reader.merge_charges(1, 2)["ok"]
     db_reader.set_charge_gross_kwh(1, 17.0)
-    for html in (_day(client, 3), _last_charge_tile(client.get("/").text)):
-        assert "17.00 kWh delivered by the charger · efficiency 88% (lost 2.0 kWh)" in html
-        assert "29.00 kWh" not in html
+    tile = _last_charge_tile(client.get("/").text)
+    assert "17.00 kWh delivered by the charger · efficiency 88% (lost 2.0 kWh)" in tile
+    assert "29.00 kWh" not in tile
+    html = _page(client, 1)
+    assert _energy(html)["delivered by the charger"] == "17.00 kWh efficiency 88% (lost 2.0 kWh)"
+    assert _field(html, "gross")[1] == "17.00"
+    assert "29.0" not in " ".join(_figures(html).values())
 
 
 @pytest.mark.parametrize("solar_kwh", [0.0, 2.0])
@@ -430,16 +441,17 @@ def test_a_partial_home_meter_keeps_its_solar_editor(mate, solar_kwh):
     db_reader.set_setting("cost_modes", json.dumps({"HOME": "solar_manual"}))
     _merged(pdb, 1, 2, 3, 10.0, 5.0, ac=12.0, ctype="HOME")
     db_reader.set_charge_solar_kwh(1, solar_kwh)
-    html = _day(client, 3)
-    assert "+17.0 kWh</b>" in _energy_tile(html)
-    assert 'id="sk-form-1"' in html and 'id="gk-form-1"' not in html
+    html = _page(client, 1)
+    assert _energy(html)["Energy"].startswith("+17.0 kWh ")
+    types, value = _field(html, "solar")
+    assert types == ["HOME"] and "HOME" not in _field(html, "gross")[0]
     assert "the wallbox did not measure this charge" not in html
     if solar_kwh:
-        assert 'hx-vals=\'{"solar_kwh": "0"}\'' in html
+        assert value == "2.00" and "{ solar_kwh: num('solar') || '0' }" in html, "emptying the box takes it back"
         response = client.post("/api/charges/1/solar-kwh", data={"solar_kwh": "0"})
         assert response.status_code == 200
         assert db_reader.get_charge(1)["solar_kwh"] == 0.0
-        assert 'id="sk-form-1"' in _day(client, 3)
+        assert _field(_page(client, 1), "solar") == (["HOME"], "")
 
 
 def test_a_partial_home_meter_does_not_offer_a_new_gross_edit(mate):
@@ -447,9 +459,9 @@ def test_a_partial_home_meter_does_not_offer_a_new_gross_edit(mate):
     db_reader.set_setting("price_home_kwh", "0.20")
     _merged(pdb, 1, 2, 3, 10.0, 5.0, ac=12.0, ctype="HOME")
     db_reader.update_charge_type(1, "HOME")
-    html = _day(client, 3)
-    assert "+17.0 kWh</b>" in _energy_tile(html)
-    assert 'id="gk-form-1"' not in html and 'id="sk-form-1"' not in html
+    html = _page(client, 1)
+    assert _energy(html)["Energy"].startswith("+17.0 kWh ")
+    assert "HOME" not in _field(html, "gross")[0] and 'id="ce-solar"' not in html
     assert db_reader.get_charge_stats()["total_cost"] == 3.4
 
 
@@ -459,13 +471,10 @@ def test_a_single_charge_never_takes_that_variant():
         assert db_reader.charge_energy_view(c)["headline"] in ("wallbox", "battery")
 
 
-def test_the_card_of_a_half_measured_merged_charge_says_delivered(mate):
+def test_the_page_of_a_half_measured_merged_charge_says_delivered(mate):
     pdb, client = mate
     _merged(pdb, 1, 2, 3, 10.0, 5.0, ac=12.0, ctype="HOME", cost=3.4)
-    tile = _energy_tile(_day(client, 3))
-    assert "+17.0 kWh</b>" in tile and ">🔌 delivered</span>" in tile
-    assert "🔋 15.0 kWh In battery (DC)</div> </div>" in tile
-    assert "wallbox (billed)" not in tile and "efficiency" not in tile
+    assert _energy(_page(client, 1)) == {"Energy": "+17.0 kWh delivered", "In battery (DC)": "15.0 kWh"}
 
 
 def test_the_tile_of_a_half_measured_merged_charge_says_the_same(mate):
@@ -477,14 +486,13 @@ def test_the_tile_of_a_half_measured_merged_charge_says_the_same(mate):
     assert "wallbox (billed)" not in tile and "efficiency" not in tile
 
 
-def _price_per_kwh(html, charge_id):
-    cell = html[html.index(f'id="cost-{charge_id}"'):]
-    return " ".join(cell[:cell.index("/kWh")].split()).rsplit(">", 1)[1]
+def _price_per_kwh(html):
+    return re.search(r"(\S+ €)/kWh", _figures(html)["Cost"]).group(1)
 
 
-def test_the_price_per_kwh_on_the_card_is_the_one_the_totals_give(mate):
-    """12 typed on the first piece's card at 0.45 (5.40), the second piece 5 kWh at 0.45 (2.25),
-    then merged: 7.65 for 17 — 0.45 on the Charges page's summary, and 0.45 on the card. The card
+def test_the_price_per_kwh_on_the_page_is_the_one_the_totals_give(mate):
+    """12 typed on the first piece at 0.45 (5.40), the second piece 5 kWh at 0.45 (2.25),
+    then merged: 7.65 for 17 — 0.45 on the Charges page's summary, and 0.45 on the charge. Its card once
     carried its own copy of the rule, for one row, and divided by 12: 0.64."""
     pdb, client = mate
     db_reader.set_setting("price_ac_kwh", "0.45")
@@ -498,7 +506,7 @@ def test_the_price_per_kwh_on_the_card_is_the_one_the_totals_give(mate):
     assert db_reader.merge_charges(1, 2)["ok"]
     s = db_reader.get_charge_stats()
     assert (s["total_cost"], s["priced_kwh"], s["avg_price"]) == (7.65, 17.0, 0.45)
-    assert _price_per_kwh(_day(client, 3), 1) == "0.45 €"
+    assert _price_per_kwh(_page(client, 1)) == "0.45 €"
 
 
 # ── the totals: "delivered", with the battery figure beside it ─────────────────
@@ -522,7 +530,7 @@ def test_the_charges_total_carries_the_battery_figure(mate):
 
 def test_a_merged_charge_with_a_typed_figure_is_delivered_once_and_in_battery_on_every_piece(mate):
     """10 + 5 kWh in the battery, 30 typed for the whole plug-in: 30 delivered, 15 in battery —
-    the pair the card and the calendar show. Summed row by row it came out as 35."""
+    the pair the page and the calendar show. Summed row by row it came out as 35."""
     pdb, _ = mate
     _merged(pdb, 1, 2, 3, 10.0, 5.0, gross=30.0)
     s = db_reader.get_charge_stats()
@@ -623,7 +631,7 @@ def test_the_statistics_total_bills_a_fully_metered_merged_charge_on_its_meter(m
 
 
 def test_the_statistics_total_keeps_a_figure_typed_before_the_merge_as_that_pieces(mate):
-    """12 typed on the first piece's card, then merged with a 5 kWh piece: 17, like the Charges
+    """12 typed on the first piece, then merged with a 5 kWh piece: 17, like the Charges
     page and like before the merge."""
     pdb, _ = mate
     _charge(pdb, 1, 3, 10.0, ctype="AC")

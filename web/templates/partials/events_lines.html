@@ -30,7 +30,7 @@
 {%- if e.place %} <span class="ev-wrap">{{ e.place }}</span>{% endif %}
 {%- if e.from_anchor and not e.from_listed %} <span class="ev-chip ev-wrap">{% if e.from_day %}{{ t('events_from_day').format(day=e.from_day|replace(' ', '\u00a0'), time=e.from_hms) }}{% else %}{{ t('events_from').format(time=e.from_hms) }}{% endif %}</span>{% endif %}
 {%- if e.source == 'trip' %} <a href="trips/{{ e.id }}?back={{ (back ~ '#' ~ e.anchor)|urlencode }}">{{ t('events_open_trip') }} →</a>
-{%- elif e.source == 'charge' %} <a href="charges?highlight={{ e.id }}&amp;back={{ (back ~ '#' ~ e.anchor)|urlencode }}#charge-card-{{ e.id }}">{{ t('events_open_charge') }} →</a>{% endif -%}
+{%- elif e.source == 'charge' %} <a href="charges/{{ e.id }}?back={{ (back ~ '#' ~ e.anchor)|urlencode }}">{{ t('events_open_charge') }} →</a>{% endif -%}
 </div></div>
 {%- endif %}
 {%- endfor %}

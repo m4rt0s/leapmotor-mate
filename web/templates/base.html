@@ -131,7 +131,7 @@
     .chevron { transition: transform .2s; display: inline-block; color: var(--faint); }
     details[open] > .tree-summary .chevron { transform: rotate(90deg); }
 
-    /* ── Trip row, and the charge row that reads like it ────────── */
+    /* ── Trip row ───────────────────────────────────────────────── */
     .trip-row {
       display: flex; align-items: center; gap: .75rem;
       padding: .5rem .75rem; border-radius: .5rem;
@@ -152,30 +152,6 @@
       .trip-row .trip-places-under, .trip-row .trip-soc-line { display: none; }
     }
     @container (min-width: 800px) { .trip-row .trip-source { width: auto; margin-top: 0; margin-left: .5rem; text-align: left; } }
-    /* A charge row is a <summary>: the click opens the body under it, its buttons keep their own click. */
-    .charge-row { cursor: pointer; list-style: none; border-color: var(--line); }   /* four lines a row: a border a shade lighter than a trip's keeps them apart */
-    .charge-row::-webkit-details-marker { display: none; }
-    /* An opened card stands out from the rows around it: a lighter border on the row and the body, more room after it. */
-    .charge-card[open] { margin-bottom: 1rem; }
-    .charge-card[open] > .charge-row { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-color: var(--line); }
-    .charge-body { background: var(--inset); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 .5rem .5rem; padding: .75rem; }
-    .charge-card[open] > .charge-body { border-color: var(--line); }
-    .charge-note-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .charge-actions > button { white-space: nowrap; }
-    /* The curve's thumbnail draws its own two frames; a charge without a curve (✎, ✨) gets one box instead. */
-    .charge-thumb { width: 84px; height: 64px; flex-shrink: 0; }
-    @media (min-width: 640px) { .charge-thumb { width: 120px; } }   /* a computer's row: proportions nearer the big chart's */
-    .charge-thumb-box { border-radius: .375rem; background: var(--inset); border: 1px solid var(--line); }
-    /* On a phone the middle column dissolves: the times and type stay beside the kWh, and the lines after
-       them (where it happened, the note) take the row's whole width, as a trip row's places do. One
-       element each, since the routes that redraw them address them by id. */
-    @media (max-width: 639px) {
-      .charge-row { align-items: flex-start; }   /* the kWh at the row's top, however tall the type column grows */
-      .charge-row > .charge-mid { display: contents; }
-      .charge-row > .charge-mid > * { width: 100%; order: 2; }
-      .charge-row > .charge-mid > .charge-head { width: auto; flex: 1 1 0; order: 0; }
-      .charge-row > .charge-kwh { order: 1; max-width: 34%; }   /* the €/kWh line wraps, the times keep their room */
-    }
     /* Each side ellipsised on its own; the shorter one stays whole as long as it fits half the line. */
     .trip-places { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, max-content); justify-content: start; column-gap: .3rem; }
     .trip-places > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -184,8 +160,8 @@
       background: var(--inset); border: 1px solid var(--line); object-fit: cover;
     }
 
-    /* ── Charge card: where it happened ─────────────────────────── */
-    /* Cards redraw their own line, so the credit is always there and shows while any card shows an OSM address. */
+    /* ── Charge rows: where it happened ─────────────────────────── */
+    /* The list grows and changes with the filters, so the credit is always there and shows while any row shows an OSM address. */
     [data-charges-list]:not(:has([data-address-osm])) [data-address-credit] { display: none; }
 
     /* ── Efficiency pill ────────────────────────────────────────── */
@@ -703,7 +679,7 @@
     // trips to join, said nothing for twenty seconds, and the reload took the whole view with
     // it — "se si pensa troppo la pagina fa refresh e bisogna ripensare di nuovo". A mode the
     // user switched on, or an open dialog, means unfinished business: leave it alone.
-    if (document.querySelector('[data-holds-selection]')) return false;
+    if (document.querySelector('[data-holds-selection], dialog[open]')) return false;
     const dlg = document.getElementById('merge-modal') || document.getElementById('charge-merge-modal');
     return !(dlg && getComputedStyle(dlg).display !== 'none');
   }
@@ -824,7 +800,7 @@
       shown = cal.dataset.calMonth;
       lmKeepInAddress('highlight', null);
       lmKeepInAddress('month', shown);     // today's month is none: a reload then follows the date into the next one
-      // The page's search, too, whose Back to calendar opens the month it was made on.
+      // The page's search, too, whose Back to calendar (on Trips) opens the month it was made on.
       document.querySelectorAll('form input[type=hidden][name=year]').forEach(function (el) { el.value = cal.dataset.year; });
       document.querySelectorAll('form input[type=hidden][name=month]').forEach(function (el) { el.value = cal.dataset.month; });
     }

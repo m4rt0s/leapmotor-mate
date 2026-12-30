@@ -12,12 +12,11 @@ overlap check finds the corrected charge only while the charge still overlaps th
 Poller schema + db_reader on a tmp DB → CI-safe.
 """
 import json
-import pathlib
+
+import pytest
 
 import db as D
 import db_reader
-
-TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "web" / "templates"
 
 START = "2026-11-19T17:17:00+00:00"
 END = "2026-11-23T09:53:00+00:00"
@@ -160,8 +159,21 @@ def test_a_price_typed_by_hand_is_kept(tmp_path, monkeypatch):
     assert (r["cost"], r["cost_manual"]) == (2.0, 1)
 
 
-def test_the_card_offers_the_form_only_on_a_reconstructed_charge():
-    src = (TEMPLATES / "partials" / "charge_card.html").read_text(encoding="utf-8")
-    assert 'hx-post="api/charges/{{ c.id }}/times"' in src
-    i = src.index('hx-post="api/charges/{{ c.id }}/times"')
-    assert src.rfind("{% if c.reconstructed and not c.manual_entry %}", 0, i) != -1
+def test_the_page_offers_the_times_only_on_a_reconstructed_charge(tmp_path, monkeypatch):
+    pytest.importorskip("httpx", reason="Starlette's TestClient is built on httpx")
+    import main
+    from starlette.testclient import TestClient
+    pdb = _setup(tmp_path, monkeypatch)
+    db_reader.set_timezone("UTC")
+    db_reader.set_setting("setup_complete", "1")
+    _recovered(pdb)
+    html = TestClient(main.app).get("/charges/1").text
+    assert 'id="ce-start" name="start" type="datetime-local"' in html and 'value="2026-11-19T17:17"' in html
+    assert 'id="ce-end" name="end" type="datetime-local"' in html and 'value="2026-11-23T09:53"' in html
+    assert "api = 'api/charges/1/'" in html and "jobs.push(['times', times])" in html
+    assert 'id="ce-energy"' not in html and 'id="ce-start_soc"' not in html, "its readings are not offered"
+
+    pdb._conn.execute("UPDATE charges SET reconstructed=0 WHERE id=1")
+    pdb._conn.commit()
+    html = TestClient(main.app).get("/charges/1").text
+    assert 'id="charge-edit"' in html and 'id="ce-start"' not in html and 'id="ce-end"' not in html

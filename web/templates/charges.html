@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import 'partials/_icons.html' as ico %}
 {% import 'partials/_energy.html' as energy %}
+{% import 'partials/_line_icons.html' as line %}
 {% block autorefresh %}0{% endblock %}{# own reload-on-charge-end + live panel poll #}
 {% block title %}{{ t('nav_charges') }} — LeapMotor Mate{% endblock %}
 
@@ -26,12 +27,12 @@
 {% if unconfirmed %}
 {# The banner takes you TO the charge. It used to only announce it, leaving the reader to guess
    which day of the calendar to click — which is what #240 was actually about. It keeps the page's "←". #}
-<a href="charges{% if unconfirmed_id %}?highlight={{ unconfirmed_id }}{% endif %}{% if back_link %}{{ '&' if unconfirmed_id else '?' }}back={{ back_link.href|urlencode }}{% endif %}"
+<a href="charges{% if unconfirmed_id %}/{{ unconfirmed_id }}{% endif %}{% if back_link %}?back={{ back_link.href|urlencode }}{% endif %}"
    class="mb-6 flex items-center gap-2 rounded-xl px-4 py-3 text-sm hover:brightness-125 transition-all"
    style="background:#f59e0b14;border:1px solid #f59e0b44;color:var(--amber)">
-  <span>❓</span>
+  {{ line.icon('warn', 'w-5 h-5') }}
   <span><b>{{ unconfirmed }}</b> {{ t('charge_to_confirm_one') if unconfirmed == 1 else t('charges_to_confirm') }}</span>
-  {% if unconfirmed_id %}<span class="ml-auto text-xs">→</span>{% endif %}
+  {% if unconfirmed_id %}<span class="ml-auto">{{ line.icon('chevron', 'w-4 h-4') }}</span>{% endif %}
 </a>
 {% endif %}
 
@@ -39,7 +40,7 @@
 <div class="mb-6 flex items-center justify-between gap-3 flex-wrap rounded-xl px-4 py-3 text-sm"
      style="background:#f59e0b14;border:1px solid #f59e0b44">
   <div class="flex items-center gap-2 text-amber-300">
-    <span>📍</span>
+    {{ line.icon('pin', 'w-5 h-5') }}
     <span>{{ t('charges_station_filter') }}
       <b>{{ station_info.name if station_info and station_info.name else t('map_unnamed_station') }}</b>
       {% if station_info %}
@@ -236,215 +237,21 @@
 {% endif %}
 
 {% if total %}
-<!-- Search + advanced filters -->
-<div class="card mb-6">
-  <form id="charges-search-form"
-        hx-get="api/charges/search"
-        hx-target="#charges-calendar-month-wrap" hx-swap="innerHTML"
-        hx-trigger="keyup changed delay:400ms from:#charges-search-q, change"
-        class="space-y-3">
-    <input type="hidden" name="year" value="{{ cal_year }}">
-    <input type="hidden" name="month" value="{{ cal_month }}">
-    {% if station %}<input type="hidden" name="station" value="{{ station }}">{% endif %}
-    <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-      <input id="charges-search-q" type="text" name="q" autocomplete="off"
-             placeholder="🔍 {{ t('charges_search_placeholder') }}"
-             class="flex-1 min-w-0 bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-brand">
-      <button type="button" onclick="document.getElementById('charges-adv-filters').classList.toggle('hidden')"
-              class="text-xs text-slate-400 hover:text-white border border-slate-600 rounded-lg px-3 py-2 whitespace-nowrap w-full sm:w-auto">
-        ⚙ {{ t('charges_search_advanced') }}
-      </button>
-    </div>
-    <div id="charges-adv-filters" class="hidden grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-2 border-t border-slate-700/60">
-      <select name="type" class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-        <option value="">{{ t('charges_search_all_types') }}</option>
-        {% for key, info in charge_types.items() %}
-        <option value="{{ key }}">{{ info.icon }} {{ info.label }}</option>
-        {% endfor %}
-        {# Not a type any more, still a filter: the charges priced by hand with no type (add-on #2). #}
-        <option value="MANUAL">✎ {{ t('charge_manual') }}</option>
-      </select>
-      <input type="date" name="date_from" title="{{ t('charges_search_date_from') }}"
-             class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-      <input type="date" name="date_to" title="{{ t('charges_search_date_to') }}"
-             class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-      <input type="number" step="0.01" min="0" name="kwh_min" placeholder="{{ t('charges_search_kwh_min') }}"
-             class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-      <input type="number" step="0.01" min="0" name="kwh_max" placeholder="{{ t('charges_search_kwh_max') }}"
-             class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-      <input type="number" step="0.01" min="0" name="cost_min" placeholder="{{ t('charges_search_cost_min') }}"
-             class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-      <input type="number" step="0.01" min="0" name="cost_max" placeholder="{{ t('charges_search_cost_max') }}"
-             class="bg-slate-800 border border-slate-600 text-white text-xs rounded-lg px-2 py-1.5">
-    </div>
-  </form>
-</div>
-
-{% if cal_years and cal_years|length > 1 %}
-<!-- Year jump — only years with actual charges, so it never lists empty years -->
-<div class="flex items-center gap-2 flex-wrap mb-4">
-  {% for y in cal_years %}
-  <button type="button"
-          hx-get="api/charges/calendar?year={{ y }}&month={{ cal_month }}{% if station %}&station={{ station }}{% endif %}"
-          hx-target="#charges-calendar-month-wrap" hx-swap="innerHTML"
-          class="px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-600 text-slate-300 hover:border-brand hover:text-white transition-colors">
-    {{ y }}
-  </button>
-  {% endfor %}
-</div>
-{% endif %}
-
-<div class="card mb-6" id="charges-calendar-month-wrap"
-     hx-get="api/charges/calendar?year={{ cal_year }}&month={{ cal_month }}{% if station %}&station={{ station }}{% endif %}{% if cal_open_day %}&open_day={{ cal_open_day }}{% endif %}"
-     hx-trigger="load" hx-swap="innerHTML">
-  {# Server-rendered, so the history is on the page BEFORE any extra request happens. The htmx
-     load above then replaces it with the same grid plus the remembered day's drawer — and if
-     that request ever fails, this is what stays on screen instead of a silent empty box (#240). #}
-  {{ calendar_html|safe }}
-</div>
+{% include "partials/charges_history.html" %}
 
 {% else %}
 <div class="card text-center py-12 text-slate-500">
-  <div class="text-5xl mb-3">🔌</div>
+  <div class="mb-3 flex justify-center">{{ line.icon('charges', 'w-10 h-10') }}</div>
   <div class="text-lg">{{ t('no_charges_yet') }}</div>
   <div class="text-sm mt-1">{{ t('plug_in_car') }}</div>
 </div>
 {% endif %}
 
 <script>
-const HIGHLIGHT = {{ highlight }};
-
-// A charge reached via ?highlight=<id> — a map popup, or the "to confirm" banner above — lands on
-// the right month and day server-side (charges_page resolves it into cal_open_day). Mark it and
-// scroll to it.
-//
-// 🔴 Not on htmx:afterSwap ALONE. The grid is now drawn into the page, so the card is already
-// there before any request runs, and the htmx load then REPLACES it with a fresh unstyled node.
-// Marking once, on either path, would leave the ring on a node that no longer exists — measured:
-// the card was found and the highlight was invisible. So: mark now, and mark again after each
-// swap of that block, until it sticks.
-if (HIGHLIGHT) {
-  let scrolled = false;
-  const mark = () => {
-    const card = document.querySelector(`[data-charge-id="${HIGHLIGHT}"]`);
-    if (!card) return;
-    // Re-applied every time, never guarded by a flag on the node: the swap hands back a NEW
-    // element, and a flag would only prove that some earlier, discarded one was marked.
-    card.style.border    = '1px solid #fbbf2455';
-    card.style.boxShadow = 'inset 3px 0 0 #fbbf24';
-    card.open = true;                                   // the row the link meant, opened
-    if (!scrolled) {
-      scrolled = true;
-      requestAnimationFrame(() => card.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-    }
-  };
-  const onBlock = (e) => { if (e.target && e.target.id === 'charges-calendar-month-wrap') mark(); };
-  mark();                                               // the grid the server drew
-  document.body.addEventListener('htmx:afterSwap', onBlock);
-  document.body.addEventListener('htmx:afterSettle', onBlock);   // after htmx finishes with it
-  // The block's own load may bring a remembered range of days back around the row and move it: go to it once more.
-  document.body.addEventListener('htmx:beforeSwap', function again(e) {
-    if (!e.target || e.target.id !== 'charges-calendar-month-wrap') return;
-    scrolled = false;
-    document.body.removeEventListener('htmx:beforeSwap', again);
-  });
-}
-
-// A charge's note saved (#107): its line says the note as the server stored it. A field changed while
-// the save was on its way keeps its text and stays open, since that text is not saved.
-function chargeNoteSaved(form, id, ok) {
-  var m = document.getElementById('cnote-msg-' + id), saved = ok && m && m.querySelector('[data-saved-note]');
-  if (!saved) return;
-  var v = saved.dataset.savedNote, line = document.getElementById('cnote-line-' + id), b = document.getElementById('cnote-edit-' + id);
-  setTimeout(function () { m.textContent = ''; }, 2500);
-  line.hidden = !v;
-  line.querySelector('span').textContent = v;
-  document.getElementById('cnote-' + id).defaultValue = v;
-  b.textContent = v ? b.dataset.labelEdit : b.dataset.labelAdd;
-  if (document.getElementById('cnote-' + id).value.trim() === v) form.classList.add('hidden');
-}
-
-// Expand all / Collapse all in a list's heading: every charge row of the list under it. Expand all shows
-// while a row is closed, Collapse all while one is open. Delegated, since the lists are swapped in by htmx.
-(function () {
-  function rows(box) {
-    for (var el = box.parentElement; el; el = el.parentElement)
-      if (el.querySelector('details.charge-card')) return Array.prototype.slice.call(el.querySelectorAll('details.charge-card'));
-    return [];
-  }
-  function sync(box) {
-    var cards = rows(box);
-    box.querySelector('[data-charges-all="open"]').hidden = cards.every(function (c) { return c.open; });
-    box.querySelector('[data-charges-all="close"]').hidden = !cards.some(function (c) { return c.open; });
-  }
-  function syncAll() { document.querySelectorAll('[data-charges-expand]').forEach(sync); }
-  document.addEventListener('click', function (e) {
-    var btn = e.target.closest ? e.target.closest('[data-charges-all]') : null;
-    if (!btn) return;
-    var box = btn.closest('[data-charges-expand]');
-    rows(box).forEach(function (c) { c.open = btn.dataset.chargesAll === 'open'; });
-    sync(box);
-  });
-  // Rows opened or closed by hand, and lists drawn with a row already open (?highlight).
-  document.addEventListener('toggle', function (e) {
-    if (e.target.matches && e.target.matches('details.charge-card')) syncAll();
-  }, true);
-  document.body.addEventListener('htmx:afterSettle', syncAll);
-})();
-
-// A merge or a split draws the calendar again, every row closed: the row of the charge it leaves opens.
-document.body.addEventListener('chargeOpen', function (e) {
-  var row = document.getElementById('charge-card-' + e.detail.value);
-  if (row) row.open = true;
-});
-
-// The row is a <summary>: a click on an editor's own words or padding or on a tooltip's mark, Enter or Space on
-// a focused mark, or a Space released in an editor's field would open or close it. Only its controls keep their
-// own activation there.
-(function () {
-  document.addEventListener('click', function (e) {
-    var t = e.target, row = t.closest && t.closest('summary.charge-row');
-    var own = row && t.closest('form, [data-row-editor], [data-tip]');
-    if (!own || !row.contains(own) || t.closest('button, a, input, select, textarea, label')) return;
-    e.preventDefault();
-  }, true);
-  document.addEventListener('keydown', function (e) {
-    var t = e.target;
-    if ((e.key === 'Enter' || e.key === ' ') && t.matches && t.matches('[data-tip]') && t.closest('summary.charge-row')) e.preventDefault();
-  }, true);
-  document.addEventListener('keyup', function (e) {
-    var t = e.target;
-    if (e.key === ' ' && t.closest && t.closest('summary.charge-row') && t.matches('input, textarea, select')) e.preventDefault();
-  }, true);
-})();
-
-// A row opened by a click or a key scrolls as little as shows it whole, or to its top where it is taller than the
-// screen, once a chart still on its way is drawn. Rows opened by Expand all or a link stay where they are.
-document.addEventListener('click', function (e) {
-  var card = e.target.closest && e.target.closest('summary.charge-row') && e.target.closest('details.charge-card');
-  if (!card || card.open) return;
-  setTimeout(function () {                              // after the click has opened the row, if it did
-    if (!card.open) return;
-    var chart = card.querySelector('[data-chart-pending]'), opening = card._opening = {};
-    function show() {                                   // its top kept below the bars stuck to the page's top
-      if (card._opening !== opening || !card.isConnected) return;   // closed, or drawn over, while its chart was on its way
-      var main = card.closest('main'), r = card.getBoundingClientRect(), top = main.getBoundingClientRect().top;
-      [].forEach.call(main.children, function (b) { if (getComputedStyle(b).position === 'sticky') top = Math.max(top, b.getBoundingClientRect().bottom); });
-      var by = Math.min(Math.max(r.bottom - main.getBoundingClientRect().bottom, 0), r.top - top);
-      if (by) main.scrollBy({ top: by, behavior: 'smooth' });
-    }
-    if (!chart) return show();
-    chart.parentElement.addEventListener('htmx:afterSettle', function () { requestAnimationFrame(show); }, { once: true });
-  });
-});
-document.addEventListener('toggle', function (e) {     // a closing, by any hand, ends the opening's wait
-  if (!e.target.open && e.target.matches && e.target.matches('details.charge-card')) e.target._opening = null;
-}, true);
-
 // Auto-refresh the history when the car ends its charge session. The live panel (#charging-live-panel)
 // polls every 30s and carries the open session; once it is gone, or the next one took its place, the charge
 // is in the history, so reload once, when that takes nothing from the reader, to surface the new
-// completed-charge card + updated totals. Not the charging flag: that goes off once the battery is full,
+// completed charge + updated totals. Not the charging flag: that goes off once the battery is full,
 // while the car still holds the session open and the charge is not filed yet.
 document.addEventListener('DOMContentLoaded', () => lmReloadWhenOver('charging-live-panel', () => {   // base.html's scripts come after the page's
   const m = document.getElementById('charging-state');
@@ -452,5 +259,4 @@ document.addEventListener('DOMContentLoaded', () => lmReloadWhenOver('charging-l
 }));
 </script>
 
-{% include "partials/charge_merge_modal.html" %}
 {% endblock %}

@@ -10931,7 +10931,7 @@ def get_charges_grouped(station: str | None = None) -> list[dict]:
 
 
 def _undated_charges(charges: list[dict]) -> list[dict]:
-    """The charges whose start cannot be read, made ready for charge_card.html (#451).
+    """The charges whose start cannot be read, made ready for charge_row.html (#451).
 
     `_localized_charges` drops them, so the calendar and the search never showed one. Up to 4.27.0 the
     form stored a date it could not read as typed — a browser's date box takes a year of five digits,
@@ -10952,9 +10952,9 @@ def _undated_charges(charges: list[dict]) -> list[dict]:
 def _localized_charges(charges: list[dict], with_window: bool = True) -> list[dict]:
     """Per-charge localization shared by the Charges calendar and search: local start/end
     times + the real-charging-window display, same convention get_charges_grouped applies
-    inline — so charge_card.html renders identically wherever it's included. Adds a private
+    inline — so charge_row.html renders identically wherever it's included. Adds a private
     `_dt` (aware, local-tz datetime) for the caller's OWN day/date bucketing or filtering;
-    never rendered, so its presence in the dict is harmless to charge_card.html.
+    never rendered, so its presence in the dict is harmless to charge_row.html.
 
     `with_window=False` skips `active_window` — one query against `positions` per charge,
     the whole cost of this function on an install with any real history — for a caller that
@@ -11045,7 +11045,7 @@ def get_charges_calendar_month(year: int, month: int, station: str | None = None
 
 def get_charges_calendar_day(year: int, month: int, day: int, station: str | None = None,
                              to_day: "int | None" = None) -> list[dict]:
-    """The charge_card.html-ready charges for ONE calendar day, or for `day`..`to_day` of the month —
+    """The charge_row.html-ready charges for ONE calendar day, or for `day`..`to_day` of the month —
     backs the Month view's day drawer, most-recent-first.
 
     Two passes on purpose: with_window=False picks out WHICH charges belong to this one day
@@ -11072,7 +11072,7 @@ def search_charges(text: str = "", charge_type: str = "",
                     cost_min: float | None = None, cost_max: float | None = None,
                     kwh_min: float | None = None, kwh_max: float | None = None,
                     date_from: str = "", date_to: str = "",
-                    station: str | None = None) -> list[dict]:
+                    station: str | None = None, bare: bool = False) -> list[dict]:
     """Flat, most-recent-first list of charges matching ALL given filters — the Ricariche
     search bar. `text` matches the note, the station, a charging place's name or the address
     (substring, case-insensitive; see charge_places); `charge_type` is a location_type key
@@ -11085,7 +11085,8 @@ def search_charges(text: str = "", charge_type: str = "",
     Filters on the cheap pass first (with_window=False — none of the filters below read
     `active_window`) and only re-localizes WITH it for whatever survives, same reasoning as
     get_charges_calendar_day: the alternative pays for every charge in the whole history on
-    every search, most of which the filters are about to throw away."""
+    every search, most of which the filters are about to throw away. `bare` stops at that first
+    pass: the Charges list may match the whole history and draws a part of it, which it names itself."""
     every = get_charges(limit=1_000_000)
     undated = [] if station else _undated_charges(every)       # #451: see get_charges_calendar_month
     charges = _localized_charges(every, with_window=False)
@@ -11140,6 +11141,8 @@ def search_charges(text: str = "", charge_type: str = "",
     ids = {c["id"] for c in out}
     if not ids and not lost:
         return []
+    if bare:
+        return lost + sorted(out, key=lambda c: c["started_at"], reverse=True)
     raw = [c for c in get_charges(limit=1_000_000) if c["id"] in ids]
     out = _localized_charges(raw)
     out.sort(key=lambda c: c["started_at"], reverse=True)

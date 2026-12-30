@@ -459,14 +459,14 @@ templates.env.globals.update(
     trip_kwh_used=db_reader.trip_kwh_used,   # trip_row.html, in every list that renders it
     trip_energy_split=db_reader.trip_energy_split,   # D#512, trip_row.html likewise
     # #222 — whether the charger's-own-kWh field can be offered at all. A GLOBAL, not a per-route
-    # value: the charge card is rendered by the page AND by two partials that build their context by
+    # value: the charge card was rendered by the page AND by two partials that build their context by
     # hand, so a flag passed through _ctx reached the page and silently vanished from the day drawer
     # and the search results — which is where you actually look at a charge. @ghuaywen-ai, who asked
     # for the field, watched it disappear between v3.6.6 and v3.6.8. A callable, so it answers per
     # render: the poller can add the column while the web is running.
     gross_kwh_ok=lambda: db_reader._charges_have_gross(db_reader._get()),
     # #272 — the same question for the solar field, and a GLOBAL for the same reason its twin is
-    # one: the charge card is rendered by the page and by two partials that build their context by
+    # one: the charge card was rendered by the page and by two partials that build their context by
     # hand, and a flag threaded through _ctx reaches the page and vanishes from the day drawer.
     solar_kwh_ok=lambda: db_reader._charges_have_solar(db_reader._get()),
     # #272 — whether Casa is priced by subtracting the owner's own solar. The card asks, because
@@ -474,7 +474,7 @@ templates.env.globals.update(
     # shows the field without a restart.
     solar_mode_on=db_reader.home_prices_by_solar,
     # Which kWh a charge leads with, and what stands under it. A GLOBAL for the reason its
-    # neighbours are: the charge card is rendered from three hand-built contexts, and the Overview
+    # neighbours are: a charge is rendered from several hand-built contexts, and the Overview
     # tile reads the same rule.
     charge_energy=db_reader.charge_energy_view, charge_is_dc=db_reader.charge_is_dc,
     # One rule for a tyre's word (the Vehicle page's tiles), and the Overview's word for all four (D#483).
@@ -1262,7 +1262,7 @@ def _curve_svg(curve: dict, w: int = 84, h: int = 64) -> str:
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">']
     for top, height in frames:
         out.append(f'<rect x="0.5" y="{top + 0.5}" width="{w - 1}" height="{height - 1}" rx="6" '
-                   f'fill="#0a1424" stroke="#1a2438"/>')
+                   f'fill="#64748b" fill-opacity="0.14"/>')     # seen through, so it suits a dark page and a light one
     series = [(_curve_runs(curve.get("times") or [], curve.get("power") or []), "#fbbf24", frames[0], "power"),
               (_curve_runs(curve.get("times") or [], curve.get("soc") or []), "#22c55e", frames[1], "soc")]
     instants = [t for runs, *_ in series for run in runs for t, _ in run]
@@ -1335,8 +1335,9 @@ def _power_by_soc(curve: dict) -> list[list[float]]:
 
 
 @app.get("/charges/{charge_id}", response_class=HTMLResponse)
-async def charge_detail(request: Request, charge_id: int, back: str = ""):
-    """One charge on a page of its own, as a trip has."""
+async def charge_detail(request: Request, charge_id: int, back: str = "", station: str = "", list_back: str = ""):
+    """One charge on a page of its own, as a trip has. `station` and `list_back` are the list's own, when it was opened
+    from the list: the way back leads to that list, and from there to the page that had led to it."""
     found = db_reader.get_charge_page(charge_id)
     if not found:
         return RedirectResponse(request.headers.get("x-ingress-path", "") + "/charges")
@@ -1345,6 +1346,7 @@ async def charge_detail(request: Request, charge_id: int, back: str = ""):
     wb_power = await run_in_threadpool(_wallbox_overlay, curve, db_reader.is_home_charge(charge["id"]))
     return templates.TemplateResponse(request, "charge_detail.html", _ctx(
         page="charges", charge=charge, prev_id=found["prev_id"], next_id=found["next_id"], back_link=_back_link(back),
+        station=station, list_back=_back_link(list_back),
         facts=_charge_facts(curve), by_soc=_power_by_soc(curve), curve=curve, wb_power=wb_power,
         has_fix=db_reader.has_gps_fix(charge.get("latitude"), charge.get("longitude")),
         charge_types=db_reader.charge_types_localised(), charging_places=db_reader.charging_places_context()["charging_places"],
@@ -1582,63 +1584,33 @@ async def delete_charge(request: Request, charge_id: int):
 
 
 @app.get("/api/charges/merge-preview", response_class=HTMLResponse)
-async def charges_merge_preview(request: Request, a: int, b: int, station: str = "", calendar: int = 0,
-                                year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
+async def charges_merge_preview(request: Request, a: int, b: int):
     """The single charge the merge WOULD produce — figures plus the pause it swallows — so the
-    confirm step shows what changes, not just that something will. The drawer's days travel on to
-    the confirm button, so the redraw after the merge keeps them open."""
+    confirm step shows what changes, not just that something will."""
     g = db_reader.preview_merge_charges(a, b)
     if not g:
         return HTMLResponse("")
     return templates.TemplateResponse(request, "partials/charge_merge_preview.html",
-                                      _ctx(g=g, a=a, b=b, station=station, calendar_context=bool(calendar),
-                                           drawer_q=_drawer_query(year, month, day, to_day)))
-
-
-def _retarget_charges_calendar(request: Request, charge_id: int, station: str,
-                               year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
-    """After a merge/unmerge, redraw the month grid + day drawer in place instead of reloading the
-    whole page — the reload used to drop the day/scroll the owner had open in Charges (they'd land
-    back at the top and have to find their place again). The drawer that offered the button says
-    which days it had open (`year`/`month`/`day`/`to_day`), and they open again while the charge
-    falls among them, so a range stays a range. A merged charge begins where its first piece began,
-    which may be the evening before, out of those days: then, and without them, the day the charge
-    falls on opens, in its own month, so it is on show. `None` when the charge can't be dated (should
-    not happen for a row that was just written) or the caller wasn't in the calendar view to begin
-    with (search results don't carry a #charges-calendar-month to redraw)."""
-    d = db_reader.get_charge_local_date(charge_id)
-    if not d:
-        return None
-    if (year, month) != (d.year, d.month) or not min(day, to_day or day) <= d.day <= max(day, to_day or day):
-        year, month, day, to_day = d.year, d.month, d.day, 0
-    resp = _render_charges_calendar(request, year, month, station, day, to_day)
-    resp.headers["HX-Retarget"] = "#charges-calendar-month"
-    resp.headers["HX-Reswap"] = "outerHTML"
-    resp.headers["HX-Trigger-After-Settle"] = json.dumps({"chargeOpen": charge_id})   # its row, opened (charges.html)
-    return resp
+                                      _ctx(g=g, a=a, b=b))
 
 
 @app.post("/api/charges/merge", response_class=HTMLResponse)
-async def charges_merge(request: Request, a: int, b: int, station: str = "", calendar: int = 0,
-                        year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
+async def charges_merge(request: Request, a: int, b: int):
     """Join two charge rows the car split when it declared the cable gone on a pause. The earlier
     becomes the parent. Reversible. Re-validates every guard here — the page only offers the
     button, it does not grant the permission."""
     res = db_reader.merge_charges(a, b)
     if res.get("ok"):
-        resp = calendar and _retarget_charges_calendar(request, res["parent_id"], station, year, month, day, to_day)
-        return resp or Response(status_code=200, headers={"HX-Refresh": "true"})
+        return Response(status_code=200, headers={"HX-Refresh": "true"})      # an absorbed charge's page opens the whole one
     t = i18n.get_t(db_reader.get_language())
     return HTMLResponse(f'<div style="color:var(--red);font-size:13px;padding:6px 0">⚠️ {t("charge_merge_failed")}</div>')
 
 
 @app.post("/api/charges/unmerge", response_class=HTMLResponse)
-async def charges_unmerge(request: Request, parent: int, station: str = "", calendar: int = 0,
-                          year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
+async def charges_unmerge(request: Request, parent: int):
     """Split a merged charge back into the rows the car reported (reversible — nothing was lost)."""
     db_reader.unmerge_charges(parent)
-    resp = calendar and _retarget_charges_calendar(request, parent, station, year, month, day, to_day)
-    return resp or Response(status_code=200, headers={"HX-Refresh": "true"})
+    return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
 @app.post("/api/charges/{charge_id}/note", response_class=HTMLResponse)
@@ -1694,6 +1666,7 @@ async def charges_page(request: Request, highlight: int = 0, station: str = "", 
         # top of this — it is what re-opens the remembered day and what the ?highlight= scroll
         # hangs off — but the history no longer DEPENDS on it coming back.
         calendar_html=_charges_calendar_html(cal_year, cal_month, station, cal_open_day),
+        list_html=_charges_list_html(station=station), spans=_charge_spans(),
     ))
 
 
@@ -1732,8 +1705,8 @@ def _charges_calendar_ctx(year: int, month: int, station: str, open_day: int = 0
         "today": today, "station": station,
         "charge_types": db_reader.charge_types_localised(), "fmt_dur": _fmt_dur,
         # 🔴 Not optional, and not only for the drawer below: with `open_day` this response
-        # renders charge_card.html INLINE (grid + day together, see the open_day branch), and
-        # that card prints `currency.symbol`. Without this the whole calendar was a 500 — and
+        # renders the day's rows INLINE (grid + day together, see the open_day branch), and
+        # a row once printed `currency.symbol`. Without this the whole calendar was a 500 — and
         # htmx swaps nothing on a 500, so the page kept its "…" placeholder and never came back.
         # base.html re-adds open_day from the remembered day on every request for that month, so
         # it stayed broken across reloads. (#240, found by Silvio pressing Refresh.)
@@ -1749,24 +1722,14 @@ def _charges_calendar_ctx(year: int, month: int, station: str, open_day: int = 0
     return ctx
 
 
-def _drawer_query(year: int, month: int, day: int, to_day: int = 0) -> str:
-    """The drawer's days as query parameters a merge or split carries back, so the redraw keeps the
-    same days open; '' outside a drawer (search results reload the page instead)."""
-    if not (year and month and day):
-        return ""
-    return f"&year={year}&month={month}&day={day}" + (f"&to_day={to_day}" if to_day else "")
-
-
 def _charges_drawer_ctx(lang: str, year: int, month: int, day: int, to_day: int = 0, station: str = "") -> dict:
     """What the day drawer prints for `day`, or for the days from `day` to `to_day`: built here for both
-    routes that render the drawer, so they cannot differ. `drawer_q` is the drawer's own span, which
-    its cards hand to a merge or split so the redraw keeps the same days open."""
+    routes that render the drawer, so they cannot differ."""
     from datetime import date
     from itertools import groupby
     first, last = _day_span(year, month, day, to_day)
     charges = db_reader.get_charges_calendar_day(year, month, first, station=station or None, to_day=last)
-    ctx = {"charges": charges, "day_totals": db_reader.charges_totals(charges),
-           "drawer_q": _drawer_query(year, month, first, last if last != first else 0)}
+    ctx = {"charges": charges, "day_totals": db_reader.charges_totals(charges)}
     if first == last:
         ctx.update(day=first, day_label=i18n.fmt_day_month_year(lang, date(year, month, first)))
         return ctx
@@ -1786,7 +1749,6 @@ def _charges_calendar_html(year: int, month: int, station: str, open_day: int = 
 
 
 def _render_charges_calendar(request: Request, year: int, month: int, station: str, open_day: int = 0, open_to: int = 0):
-    """Shared by /api/charges/calendar and the search endpoint's empty-filters fallback."""
     return templates.TemplateResponse(request, "partials/charges_calendar_month.html",
                                       _charges_calendar_ctx(year, month, station, open_day, open_to))
 
@@ -1863,7 +1825,7 @@ async def charges_calendar(request: Request, year: int = 0, month: int = 0, stat
                            open_day: Annotated[int, Query(ge=0, le=31)] = 0,
                            open_to: Annotated[int, Query(ge=0, le=31)] = 0):
     """Ricariche 'calendar' Month view (HTMX partial, day totals only) — the day drawer
-    loads a day's actual charge cards lazily on click (see charges_calendar_day below),
+    loads a day's actual charge rows lazily on click (see charges_calendar_day below),
     so a month never ships more markup than the handful of days the user opens."""
     return _render_charges_calendar(request, year, month, station, open_day, open_to)
 
@@ -1878,7 +1840,7 @@ async def charges_calendar_day(request: Request, year: int, month: int, day: Ann
         "t": i18n.get_t(lang), "charge_types": db_reader.charge_types_localised(), "fmt_dur": _fmt_dur,
         **_charges_drawer_ctx(lang, year, month, day, to_day, station),
         "currency": db_reader.get_currency(),   # the price box is labelled in the reader's money
-        "station": station,   # so a merge/unmerge from here keeps any active station filter
+        "station": station,   # so the way back from a charge opened here keeps any active station filter
     })
 
 
@@ -1886,43 +1848,54 @@ async def charges_calendar_day(request: Request, year: int, month: int, day: Ann
 async def charges_search(request: Request, q: str = "", type: str = "",
                           cost_min: str = "", cost_max: str = "",
                           kwh_min: str = "", kwh_max: str = "",
-                          date_from: str = "", date_to: str = "", station: str = "",
-                          year: int = 0, month: int = 0):
-    """Ricariche free-text + advanced-filter search (HTMX partial) — replaces the calendar
-    with a flat, most-recent-first list of matches (see charge_card.html). No filter at all
-    (search cleared) falls back to the calendar Month view instead of an empty list. The
+                          date_from: str = "", date_to: str = "", station: str = "", offset: int = 0):
+    """The Charges list, free-text + advanced filters (HTMX partial): the matches, or every charge with
+    no filter, most recent first (see charges_list.html), a part at a time from `offset`. The
     numeric fields arrive as strings (see _opt_float) — an empty advanced-filter field must
     never 422 the whole request (#175: htmx doesn't swap in a non-2xx response, so the
     search silently did nothing whenever ANY unfilled number field was submitted)."""
     n_cost_min, n_cost_max = _opt_float(cost_min), _opt_float(cost_max)
     n_kwh_min, n_kwh_max = _opt_float(kwh_min), _opt_float(kwh_max)
-    if not any((q.strip(), type.strip(), n_cost_min is not None, n_cost_max is not None,
-                n_kwh_min is not None, n_kwh_max is not None, date_from.strip(), date_to.strip())):
-        return _render_charges_calendar(request, year, month, station)
+    return HTMLResponse(_charges_list_html(offset, station=station, q=q.strip(), type=type.strip(), cost_min=n_cost_min, cost_max=n_cost_max,
+                                           kwh_min=n_kwh_min, kwh_max=n_kwh_max, date_from=date_from.strip(), date_to=date_to.strip()))
+
+
+CHARGES_PART = 25     # charges in one part of the list, before the rest of the last day
+
+
+def _charges_list_html(offset: int = 0, station: str = "", **filters) -> str:
+    """One part of the Charges list, for the search route and for the page to embed on first paint: `CHARGES_PART` charges
+    from `offset` on and the rest of the last one's day, so a day is never cut in two and its totals are the day's."""
+    from itertools import groupby
+    from urllib.parse import urlencode
+    filters = {k: v for k, v in filters.items() if v not in (None, "")}
+    names = {"q": "text", "type": "charge_type"}
+    charges = db_reader.search_charges(station=station or None, bare=True,
+                                       **{names.get(k, k): v for k, v in filters.items()})
+    day_of = lambda c: c["_dt"].date() if c.get("_dt") else c.get("date_label")      # #451: a date nobody can read, as stored
+    offset = max(offset, 0)
+    end = min(offset + CHARGES_PART, len(charges))
+    while end < len(charges) and end > offset and day_of(charges[end]) == day_of(charges[end - 1]):
+        end += 1
+    db_reader.charge_places(charges[offset:end])
     lang = db_reader.get_language()
-    charges = db_reader.search_charges(
-        text=q, charge_type=type, cost_min=n_cost_min, cost_max=n_cost_max,
-        kwh_min=n_kwh_min, kwh_max=n_kwh_max, date_from=date_from, date_to=date_to,
-        station=station or None)
-    # #191 (@riri19): a result card shows "16:38 → 16:42" and nothing else — in the calendar the
-    # day is the heading above it, but a search result stands alone and the day was simply gone.
-    # He searched "Intermarché", found the session, and had to go back to the calendar to learn
-    # WHEN. Same day label the history tree uses, so the two views read alike.
-    for c in charges:
-        dt = db_reader._local_dt(c.get("started_at"))
-        c["date_label"] = i18n.fmt_day_month_year(lang, dt) if dt else c.get("date_label")   # #451: as stored
+    days = [{"label": day if isinstance(day, str) else i18n.fmt_day_month_year(lang, day), "charges": cs, "totals": db_reader.charges_totals(cs)}
+            for day, cs in ((day, list(g)) for day, g in groupby(charges[offset:end], key=day_of))]
+    query = {**filters, **({"station": station} if station else {}), "offset": end}
+    return templates.get_template("partials/charges_list.html").render(
+        t=i18n.get_t(lang), charge_types=db_reader.charge_types_localised(), fmt_dur=_fmt_dur, currency=db_reader.get_currency(),
+        days=days, offset=offset, station=station, searching=bool(filters),
+        # disc #263: the period's own total, so a custom billing cycle (his is 22nd→21st) can be read off the results.
+        search_total=db_reader.charges_totals(charges) if filters and not offset else None,
+        more=urlencode(query) if end < len(charges) else "")
+
+
+def _charge_spans() -> list[tuple[str, str]]:
+    """The quick spans of the Charges list: the word for each, and the day it starts on ('' for everything)."""
+    from datetime import timedelta
     today = db_reader.today_local()
-    return templates.TemplateResponse(request, "partials/charges_search_results.html", {
-        "t": i18n.get_t(lang), "charge_types": db_reader.charge_types_localised(), "fmt_dur": _fmt_dur,
-        "charges": charges, "station": station,
-        # disc #263 — the period's own total, so a custom billing cycle (his is 22nd→21st) can be
-        # read off the filtered results instead of added up by hand.
-        "search_total": db_reader.charges_totals(charges),
-        # charge_card.html labels its price box in the reader's own money, and this partial is
-        # rendered on its own — it inherits nothing from _ctx. Three routes were missing it.
-        "currency": db_reader.get_currency(),
-        "year": year or today.year, "month": month or today.month,
-    })
+    return [("ec_preset_all", ""), *((k, (today - timedelta(days=n - 1)).isoformat()) for k, n in
+            (("events_range_7d", 7), ("events_range_30d", 30), ("tyre_history_90d", 90))), ("ec_preset_ytd", f"{today.year}-01-01")]
 
 
 def _stats_totals() -> dict:
@@ -4756,18 +4729,6 @@ async def charges_import_api(request: Request):
         parts.append(f'<span style="color:#94a3b8">{_esc(t("import_none"))}</span>')
     return HTMLResponse("".join(parts),
                         headers={"HX-Trigger": "chargeAdded"} if (added or filled) else {})
-
-
-@app.get("/api/charge/{charge_id}/power-chart", response_class=HTMLResponse)
-async def charge_power_chart(request: Request, charge_id: int):
-    """Lazy-loaded chart in bands for one charge session (expandable in the list): the power, the
-    SoC, the temperatures and the rest of the readings over time. When a wallbox is configured,
-    its delivered AC power is drawn beside the car's DC power."""
-    curve = db_reader.get_charge_power_curve(charge_id)
-    home = db_reader.is_home_charge(charge_id)
-    wb_power = _wallbox_overlay(curve, home)
-    return templates.TemplateResponse(request, "partials/charge_power_chart.html", _ctx(
-        cid=charge_id, wb_power=wb_power, facts=_charge_facts(curve), **curve))
 
 
 def _charge_facts(curve: dict) -> dict:

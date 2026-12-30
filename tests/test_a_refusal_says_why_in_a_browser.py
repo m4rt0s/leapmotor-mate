@@ -10,7 +10,9 @@ own message slot (thirty of them) never reached it, and since #240 the generic s
 A 400 that carries HTML is the server's answer for that slot: it goes there, and no strip. It stays
 a failure for the form, so a form that reloads the page on success does not reload on it.
 
-The second test is the typed-in charge's own form (#188), which answers its refusals the same way.
+The two times and the typed-in charge's own fields (#188) are in the one form of the charge's page now, which
+sends them itself and says the refusal in its foot. The forms htmx sends still lean on the rule above, so the
+last test refuses one of those: the battery capacity in Settings.
 
 It needs fastapi, uvicorn, playwright and a Chromium, none of them in CI's minimal env, so it
 skips there and guards the laptop it runs on.
@@ -133,14 +135,13 @@ def page(browser):
     context.close()
 
 
-def _open(page, mate, cid, button):
-    page.goto(f"{mate.url}/charges?highlight={cid}", wait_until="networkidle")
-    card = page.locator(f"#charge-card-{cid}")
-    card.wait_for()
-    if not card.evaluate("e => e.open"):
-        card.locator("summary").click()
-    card.get_by_text(button).first.click()
-    return card
+def _open(page, mate, cid):
+    """The charge's page with its form open."""
+    page.goto(f"{mate.url}/charges/{cid}", wait_until="networkidle")
+    page.locator("[data-charge-edit]").first.click()
+    form = page.locator("#charge-edit[open]")
+    form.wait_for()
+    return form
 
 
 def _times(mate, cid):
@@ -153,16 +154,17 @@ def _times(mate, cid):
 
 def test_a_widened_recovered_charge_says_why_it_was_refused(page, mate):
     before = _times(mate, RECOVERED)
-    card = _open(page, mate, RECOVERED, "Correct the times")
-    card.locator("input[name=end_time]").fill("15:01")          # 03:00 AM → 03:01 PM, as on #501
+    form = _open(page, mate, RECOVERED)
+    form.locator("#ce-end").fill("2026-11-21T15:01")            # 03:00 AM → 03:01 PM, as on #501
     loads = page.loads
     with page.expect_response(lambda r: r.url.endswith(f"/api/charges/{RECOVERED}/times")) as answer:
-        card.locator("form[hx-post$='/times'] button[type=submit]").click()
+        form.locator("button[type=submit]").click()
     assert answer.value.status == 400
-    msg = page.locator(f"#ctimes-msg-{RECOVERED}")
+    msg = form.locator(".sheet-error")
     msg.get_by_text("The times must stay inside the span the charge has now.").wait_for(timeout=5000)
     page.wait_for_timeout(1500)                                 # past the 900 ms a success would reload after
     assert page.locator(".lm-load-error").count() == 0
+    assert form.is_visible()                                    # still open, to be corrected
     assert page.loads == loads                                  # a refusal is not a save: no reload
     assert _times(mate, RECOVERED) == before
     assert page.errors == []
@@ -170,15 +172,34 @@ def test_a_widened_recovered_charge_says_why_it_was_refused(page, mate):
 
 def test_a_typed_charge_refused_says_why(page, mate):
     before = _times(mate, TYPED)
-    card = _open(page, mate, TYPED, "Edit")
-    card.locator(f"#cedit-{TYPED} input[name=energy]").fill("0")
+    form = _open(page, mate, TYPED)
+    form.locator("#ce-energy").fill("0")
     loads = page.loads
     with page.expect_response(lambda r: r.url.endswith(f"/api/charges/{TYPED}/edit")) as answer:
-        card.locator(f"#cedit-{TYPED} button[type=submit]").click()
+        form.locator("button[type=submit]").click()
     assert answer.value.status == 400
-    page.locator(f"#cedit-msg-{TYPED}").get_by_text("Date and energy are required").wait_for(timeout=5000)
+    form.locator(".sheet-error").get_by_text("Date and energy are required").wait_for(timeout=5000)
     page.wait_for_timeout(1500)
     assert page.locator(".lm-load-error").count() == 0
+    assert form.is_visible()                                    # still open, to be corrected
     assert page.loads == loads
     assert _times(mate, TYPED) == before
     assert page.errors == []
+
+
+def test_a_form_htmx_sends_says_why_in_its_own_slot(page, mate):
+    page.goto(f"{mate.url}/settings", wait_until="networkidle")
+    form = page.locator("form[hx-post='api/settings/capacity']")
+    form.evaluate("e => { for (let d = e.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; }")
+    field = form.locator("[name=battery_capacity_kwh]")
+    loads = page.loads
+    before = list(page.errors)      # a card drawn open can say so before the page's own script is read: not the refusal's
+    with page.expect_response(lambda r: r.url.endswith("/api/settings/capacity")) as answer:
+        field.fill("")
+        field.blur()
+    assert answer.value.status == 400
+    page.locator("#cap-result").get_by_text("Invalid value").wait_for(timeout=5000)
+    page.wait_for_timeout(1500)
+    assert page.locator(".lm-load-error").count() == 0
+    assert page.loads == loads
+    assert page.errors == before

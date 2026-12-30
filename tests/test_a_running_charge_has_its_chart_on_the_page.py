@@ -1,9 +1,9 @@
 """While a charge runs, the Charges page carries its chart among the cards at its top: the chart a
-finished charge gets under its card, live, with the time the charge began, how long it has run and
+finished charge has on its own page, live, with the time the charge began, how long it has run and
 when the car says it ends, and its SoC and energy so far. The
 card is there only for a charge in progress,
 and only once it has two readings to draw; a finished charge leaves the panel empty, and its chart is
-where it always was, under the card. The wallbox's line is drawn while the charge runs when the charge
+on the charge's own page. The wallbox's line is drawn while the charge runs when the charge
 is at home: typed HOME at its start, or the wallbox delivering power while the car is plugged in.
 The panel reads the wallbox's power off the event loop, so a Home Assistant out of reach holds that
 panel alone, never every other request of the app.
@@ -151,8 +151,8 @@ def test_a_finished_charge_leaves_the_panel_empty(car):
     car.db.commit()
     assert TestClient(main.app).get("/api/charging-chart").text.strip() == ""
     assert 'id="pc-9"' not in TestClient(main.app).get("/charges").text
-    assert 'id="pc-9"' in TestClient(main.app).get("/api/charge/9/power-chart").text, \
-        "the finished charge's chart is where it always was, under its card"
+    assert 'id="pc-9"' in TestClient(main.app).get("/charges/9").text, \
+        "the finished charge's chart is on its own page"
 
 
 def _wallbox(monkeypatch, car, power_kw):

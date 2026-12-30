@@ -3,8 +3,8 @@ on one time axis, both over the big chart's scales, so the small picture has the
 frame saying its unit (kW, %) where its line is not; a pixel column keeps its extremes, so a dip one sample
 wide survives, and a lone reading holds the axis and the scale without a line. A computer's row asks for a
 wider one. A pause is a hole in both lines, as the big chart draws it; a charge without telemetry gets a
-dashed baseline in both frames, so the two cannot be mistaken for each other. A typed-in charge shows ✎
-instead, a reconstructed one ✨. A merged charge's thumbnail covers both pieces, and its picture's address
+dashed baseline in both frames, so the two cannot be mistaken for each other. A typed-in charge shows a
+pencil instead, a reconstructed one an "i". A merged charge's thumbnail covers both pieces, and its picture's address
 changes with the merge, so a browser's cached picture of the single piece is not shown for the merged one;
 an empty picture is not cached.
 
@@ -139,7 +139,7 @@ def test_a_merged_charge_covers_both_pieces(client):
 def test_the_rows_picture_changes_with_a_merge(client):
     def src(cid, day):
         html = client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, "day": day}).text
-        return re.search(rf'<img class="charge-thumb"[^>]*src="charges/{cid}/curve.svg\?v=([^"]+)"', html).group(1)
+        return re.search(rf'<picture class="charge-thumb">.*?<img [^>]*src="charges/{cid}/curve.svg\?v=([^"]+)"', html, re.DOTALL).group(1)
     one = src(6, 7)
     db_reader.merge_charges(6, 7)
     merged = src(6, 7)
@@ -148,12 +148,13 @@ def test_the_rows_picture_changes_with_a_merge(client):
     assert src(6, 7) == one, "split again, the picture is the one it had"
 
 
-def test_a_typed_in_charge_has_a_pencil_and_a_reconstructed_one_a_sparkle(client):
+def test_a_typed_in_charge_has_a_pencil_and_a_reconstructed_one_an_i(client):
     html = client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, "day": 6}).text
-    card4 = re.search(r'<details data-charge-id="4".*?</summary>', html, re.DOTALL).group(0)
-    card5 = re.search(r'<details data-charge-id="5".*?</summary>', html, re.DOTALL).group(0)
-    assert "charges/4/curve.svg" not in card4 and ">✎</div>" in card4
-    assert "charges/5/curve.svg" not in card5 and ">✨</div>" in card5
+    row4 = re.search(r'<a [^>]*data-charge-id="4".*?</a>', html, re.DOTALL).group(0)
+    row5 = re.search(r'<a [^>]*data-charge-id="5".*?</a>', html, re.DOTALL).group(0)
+    icon = main.templates.get_template("partials/_line_icons.html").module.icon
+    assert "charges/4/curve.svg" not in row4 and f'charge-thumb-box">{icon("pencil")}</span>' in row4
+    assert "charges/5/curve.svg" not in row5 and f'charge-thumb-box">{icon("info")}</span>' in row5
     html = client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, "day": 3}).text
     assert 'loading="lazy" alt="" src="charges/1/curve.svg?v=' in html
 
@@ -202,8 +203,8 @@ def test_the_scales_are_the_big_charts():
 
 def test_a_computers_row_asks_for_a_wider_picture(client):
     html = client.get("/api/charges/calendar/day", params={"year": 2026, "month": 7, "day": 3}).text
-    assert re.search(r'<source media="\(min-width: 640px\)" srcset="charges/1/curve.svg\?w=120&v=[^"]+">\s*'
-                     r'<img class="charge-thumb" loading="lazy" alt="" src="charges/1/curve.svg\?v=', html)
+    assert re.search(r'<picture class="charge-thumb">\s*<source media="\(min-width: 640px\)" srcset="charges/1/curve.svg\?w=120&v=[^"]+">\s*'
+                     r'<img loading="lazy" alt="" src="charges/1/curve.svg\?v=', html)
     wide = client.get("/charges/1/curve.svg", params={"w": 120}).text
     assert 'viewBox="0 0 120 64"' in wide and 'width="119"' in wide
     (power,) = _lines(wide, "#fbbf24")

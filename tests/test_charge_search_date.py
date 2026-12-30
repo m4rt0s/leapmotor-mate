@@ -1,96 +1,101 @@
 """#191 (@riri19): a search result has to say WHICH DAY it was.
 
-The Charges page has two modes. In the calendar the day is the heading above the cards, so the
-card itself needs no date. A search result stands alone — he looked up a station by name, found
-the session, and the card told him 16:38 → 16:42 and nothing more; the only way to learn the day
-was to go back to the calendar.
+A search result used to stand alone — he looked up a station by name, found the session, and the
+card told him 16:38 → 16:42 and nothing more; the only way to learn the day was to go back to the
+calendar.
 
-The date is therefore set by the SEARCH route only, and the card prints it only when it's there.
-That split is the thing worth protecting: put the date in the card unconditionally and the
-calendar starts repeating its own heading under itself, once per charge.
+The results are now grouped under their days, as the calendar's are, so in both the day is the
+heading above the rows and the row itself carries no date. That split is the thing worth protecting:
+drop the heading and a result loses its day; put the date in the row and both start repeating their
+own heading under itself, once per charge.
 """
-import json
 import re
 import pathlib
 
 import pytest
 
-jinja2 = pytest.importorskip("jinja2", reason="needs jinja2 to render the partial")
+import db as D
+import db_reader
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TEMPLATES = ROOT / "web" / "templates"
 
 
-def _card(**over):
-    import sys
-    sys.path.insert(0, str(ROOT / "web"))
-    import db_reader
-    c = {"id": 1, "started_at": "2026-07-21T16:38:00+02:00", "ended_at": "2026-07-21T16:42:00+02:00",
-         "start_soc": 61.8, "end_soc": 100.0, "energy_added_kwh": 25.0, "cost": 6.0,
-         "duration_min": 4.0, "max_power_kw": 7.4, "charge_type": "AC", "location_type": "AC",
-         "manual_entry": 0, "ac_energy_kwh": None, "is_free": 0, "reconstructed": 0, "note": "",
-         "location_name": "Intermarché"}
-    c.update(over)
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(TEMPLATES)), autoescape=True)
-    env.filters["money"] = lambda v: f"{v:.2f} €"
-    env.filters["dec"] = lambda v, n=1: "\u2014" if v is None else f"{float(v):.{n}f}"
-    env.filters["end_time"] = lambda end, start: end[11:16]
-    return env.get_template("partials/charge_card.html").render(
-        # `gross_kwh_ok` is a template GLOBAL in the app (templates.env.globals), not a route
-        # variable — that is what stopped the pencil vanishing from the day drawer. A test
-        # environment has to mirror it, or the card renders against a Jinja that does not
-        # have it.
-        gross_kwh_ok=lambda: True,
-        charge_energy=db_reader.charge_energy_view, charge_is_dc=db_reader.charge_is_dc,
-        billed_kwh=db_reader._billed_kwh,
-        billed_basis=db_reader.billed_basis,
-        solar_kwh_ok=lambda: True, solar_mode_on=lambda: False,
-        # The price box is labelled in the reader's own money, so every context that
-        # renders this card carries the currency — including the four routes that did not.
-        currency=db_reader.CURRENCIES["EUR"],
-        c=c, t=lambda k: k, charge_types=db_reader.CHARGE_TYPES,
-        fmt_dur=lambda v: "—" if v is None else f"{v:.0f} min")
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    """Two charges at the station he looked up, on two days."""
+    pytest.importorskip("httpx", reason="Starlette's TestClient is built on httpx")
+    import main
+    from starlette.testclient import TestClient
+    path = str(tmp_path / "t.db")
+    con = D.Database(path)._conn
+    monkeypatch.setattr(db_reader, "DB_PATH", path)
+    con.execute("INSERT INTO vehicles (id, vin) VALUES (1, 'V')")
+    for cid, start, end in ((1, "2026-07-21T16:38", "2026-07-21T16:42"), (2, "2026-07-19T09:10", "2026-07-19T09:50")):
+        con.execute("INSERT INTO charges (id, vehicle_id, started_at, ended_at, start_soc, end_soc, energy_added_kwh, cost,"
+                    " duration_min, max_power_kw, charge_type, location_type, location_name)"
+                    " VALUES (?, 1, ?, ?, 61.8, 100, 25, 6, 4, 7.4, 'AC', 'AC', 'Intermarché')",
+                    (cid, f"{start}:00+00:00", f"{end}:00+00:00"))
+    con.commit()
+    db_reader.set_setting("setup_complete", "1")
+    db_reader.set_setting("language", "it")
+    db_reader.set_timezone("UTC")
+    return TestClient(main.app)
 
 
-def test_a_search_result_shows_its_day():
-    out = _card(date_label="21 lug 2026")
-    assert "21 lug 2026" in out
-    assert "16:38" in out                       # and still the time it always had
+def _read(html):
+    """What is read, whitespace collapsed: not the markup, nor the thumbnail's address."""
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
-def test_a_calendar_card_does_not_repeat_the_heading():
-    """No date_label → no date. The day drawer already says it once, above."""
-    out = _card()
-    row = re.sub(r"<[^>]+>", " ", out.split("</summary>")[0])      # what is read, not the thumbnail's address
-    assert "2026" not in row
+def _days(client):
+    """The search's results: what is read under each day heading."""
+    out = client.get("/api/charges/search", params={"q": "Intermarch"}).text
+    return {_read(head): _read(rows) for head, rows in
+            re.findall(r'<section class="charge-day">.*?<h3[^>]*>(.*?)</h3>(.*?)</section>', out, re.S)}
 
 
-def test_the_date_sits_above_the_time_not_inside_it():
-    """Cosmetic but load-bearing: it must not break the "start → end" line apart."""
-    out = _card(date_label="21 lug 2026")
-    head = out.split("</summary>")[0]
-    assert head.index("21 lug 2026") < head.index("16:38")
-    assert "16:38" in head and "→" in head
+def test_a_search_result_shows_its_day(client):
+    days = _days(client)
+    assert list(days) == ["21 lug 2026", "19 lug 2026"]
+    assert "16:38" in days["21 lug 2026"] and "09:10" not in days["21 lug 2026"]     # and still the time it always had
+    assert "09:10" in days["19 lug 2026"] and "16:38" not in days["19 lug 2026"]
+
+
+def test_a_row_does_not_repeat_the_heading(client):
+    """The heading already says the day once, above: the day drawer's, and the search's."""
+    drawer = client.get("/api/charges/calendar/day?year=2026&month=7&day=21").text
+    assert _read(drawer).count("21 lug 2026") == 1
+    rows = re.findall(r'<a [^>]*class="charge-row".*?</a>', drawer, re.S)
+    assert len(rows) == 1 and "16:38" in _read(rows[0]) and "2026" not in _read(rows[0])
+    assert not any("2026" in rows for rows in _days(client).values())
+
+
+def test_the_date_sits_above_the_time_not_inside_it(client):
+    """Cosmetic but load-bearing: it must not break the "start – end" line apart."""
+    out = _read(client.get("/api/charges/search", params={"q": "Intermarch"}).text)
+    assert out.index("21 lug 2026") < out.index("16:38")
+    assert "16:38 – 16:42" in out
 
 
 def test_the_search_route_is_what_sets_it():
-    """Grep the routes rather than run them: the point is that ONLY a route whose rows stand alone (a
-    search, the Overview) adds the label, so the calendar views can't start showing it by accident and
-    repeat their own day heading.
+    """Grep the routes rather than run them: the search heads its charges with their day, and ONLY a
+    route whose rows stand alone (the Trips search, the Overview) adds a label to the row itself, so
+    the calendar views can't start showing it by accident and repeat their own day heading.
 
-    Viaggi got the same split in #204's release, so each page's search sets it, and the Overview's
+    Viaggi got the same split in #204's release, so its search sets it, and the Overview's
     recent trips stand alone too. The rule is not "how many" but "where": every assignment must live
     inside a /search route or the Overview's. Counting them instead would just need bumping each time
     a page gains a search, which is how a guard quietly turns into a formality."""
     main = (ROOT / "web" / "main.py").read_text()
     search = main[main.index('@app.get("/api/charges/search"'):]
-    search = search[:search.index("@app.get", 10)]
-    assert 'c["date_label"] = i18n.fmt_day_month_year' in search
+    assert "_charges_list_html(" in search[:search.index("\n\n\n")]
+    build = main[main.index("def _charges_list_html("):]
+    assert "i18n.fmt_day_month_year(lang, day)" in build[:build.index("\n\n\n")]
 
     # Every route that sets a date_label, by its declared path.
     chunks = main.split("@app.")
     setters = [c.splitlines()[0] for c in chunks if '["date_label"] =' in c]
-    assert setters, "nobody sets date_label any more — the search results lost their date"
+    assert setters, "nobody sets date_label any more — the Trips search results lost their date"
     for route in setters:
         assert "/search" in route or route.startswith('get("/",'), \
             f"date_label is set outside a search route or the Overview: @app.{route}"

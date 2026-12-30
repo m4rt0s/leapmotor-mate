@@ -7,7 +7,7 @@ stops at 9999) and handed the text back unchanged, and the form stored it. Charg
 start as text, and "72026-…" sorts after every "2026-…", so that row was the latest charge for good.
 
 The add form and the edit form refuse a date that cannot be read, as the CSV import already does. And the
-Overview card says "—" for a SoC the charge does not carry, as the charge card does since #188.
+Overview card says "—" for a SoC the charge does not carry, as the charge itself does since #188.
 """
 import re
 import sqlite3
@@ -114,10 +114,18 @@ def _stored_before_the_fix(path):
     con.close()
 
 
+def _its_page_corrects_and_deletes_it(client):
+    page = client.get("/charges/13").text
+    assert re.search(r"TYPED = (1|true), api = 'api/charges/13/'", page) and "jobs.push(['edit'," in page
+    assert 'id="ce-start"' in page and 'id="ce-energy"' in page
+    assert 'hx-delete="api/charges/13"' in page
+    assert "<span>72026-03-20T11:35:00</span>" in page, "the date as stored, with no time cut out of it"
+
+
 def test_charges_lists_a_row_stored_with_such_a_year_above_its_calendar_whatever_the_month(mate):
     """It belongs to no month, so the calendar could not show it, and the Overview showed nothing else:
     the reader could neither correct nor delete it. It is listed above the calendar, with the date as
-    stored, its edit form and its bin."""
+    stored, and leads to its page, which has its edit form and its bin."""
     path, client = mate
     _stored_before_the_fix(path)
     for html in (client.get("/charges").text,
@@ -126,9 +134,10 @@ def test_charges_lists_a_row_stored_with_such_a_year_above_its_calendar_whatever
         parts = html.split('id="charges-undated"', 1)
         assert len(parts) == 2, "no block for the charges whose date cannot be read"
         block = parts[1].split("</section>", 1)[0]
-        assert 'id="charge-card-13"' in block and "72026-03-20" in block
-        assert "charges/13/edit" in block
-        assert 'id="charge-card-14"' not in block
+        assert 'data-charge-id="13"' in block and "72026-03-20" in block
+        assert 'href="charges/13"' in block
+        assert 'data-charge-id="14"' not in block
+    _its_page_corrects_and_deletes_it(client)
 
 
 def test_without_such_a_row_there_is_no_block(mate):
@@ -147,14 +156,15 @@ def test_a_row_stored_with_such_a_year_can_be_deleted(mate):
 
 
 def test_a_row_stored_with_such_a_year_is_found_by_a_search_and_can_be_corrected(mate):
-    """What a reader who has one can do about it: a search by type lists it, with its edit form, and the
+    """What a reader who has one can do about it: a search by type lists it, its page has the edit form, and the
     edit puts it back among the dated charges — the Overview's last charge is the real one again."""
     path, client = mate
     _stored_before_the_fix(path)
     assert "19.8" in client.get("/").text                      # the row the Overview takes as the last
     found = client.get("/api/charges/search", params={"type": "MANUAL"})   # its bundle: "DC /MANUAL"
-    assert found.status_code == 200 and 'id="charge-card-13"' in found.text
-    assert "charges/13/edit" in found.text
+    assert found.status_code == 200 and 'data-charge-id="13"' in found.text
+    assert 'href="charges/13"' in found.text and "72026-03-20" in found.text
+    _its_page_corrects_and_deletes_it(client)
     r = client.post("/api/charges/13/edit", data={**_FORM, "date": "2026-03-20"})
     assert r.status_code == 200
     assert [c["started_at"] for c in _charges(path) if c["id"] == 13] == ["2026-03-20T11:35:00+00:00"]

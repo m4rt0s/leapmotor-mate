@@ -1,10 +1,10 @@
-"""A charge says where it happened: its card names the station with the address after it, or else the
-nearest charging place or the address, and a search finds it by any of them.
+"""A charge says where it happened: its page names the station with the address after it, or else the
+nearest charging place or the address, its row the first of them, and a search finds it by any.
 
 The name is worked out when the charge is read (db_reader.charge_places), in one order: the charging
 place assigned to it, the station, the charging place whose radius holds its point, the address stored
-for its spot (place_lookup). Every route that redraws the card's 📍 line names it the same way. A missing
-address is looked up on request by the line's 🧭; the note is the user's, Mate writes nothing into it.
+for its spot (place_lookup). Every route that answers with the 📍 line names it the same way. A missing
+address is looked up on request from the page's form; the note is the user's, Mate writes nothing into it.
 """
 import csv
 import io
@@ -47,8 +47,29 @@ def drawer(db, day=DAY):
     return db.client.get(f"/api/charges/calendar/day?year={day.year}&month={day.month}&day={day.day}").text
 
 
+def page(db, cid):
+    return db.client.get(f"/charges/{cid}").text
+
+
+def _said(html):
+    return re.search(r'data-charge-where>.*?<p [^>]*>(.*?)</p>', html, re.DOTALL)
+
+
+def said(html):
+    """Where the charge's page says it was, without the station's link; None where it has no such section."""
+    m = _said(html)
+    return m and " ".join(re.sub(r"<[^>]+>", "", re.sub(r"<a .*?</a>", "", m.group(1), flags=re.DOTALL)).split())
+
+
+def row_place(html, cid):
+    """The place in the charge's row and whether it is marked as an address from OpenStreetMap."""
+    row = re.search(rf'<a [^>]*data-charge-id="{cid}".*?</a>', html, re.DOTALL).group(0)
+    m = re.search(r'class="charge-what">.*?</span>\s*<span( data-address-osm)?>(.*?)</span>\s*(?:</span>|<span)', row, re.DOTALL)
+    return (" ".join(re.sub(r"<[^>]+>", " ", m.group(2)).split()), bool(m.group(1))) if m else None
+
+
 def where(html, cid):
-    """What the card's 📍 line reads, without its link and buttons; None without the line."""
+    """What the 📍 line a route answers with reads, without its link and buttons; None without the line."""
     m = re.search(rf'<div id="loc-{cid}"[^>]*>(.*?)(?:<button|<form|</div>)', html, re.DOTALL)
     if not m:
         return None
@@ -57,63 +78,64 @@ def where(html, cid):
 
 
 def osm_marked(html, cid):
-    """Whether the card's 📍 line shows an address from OpenStreetMap."""
+    """Whether the 📍 line a route answers with shows an address from OpenStreetMap."""
     m = re.search(rf'<div id="loc-{cid}".*?(?:<button|<form|</div>)', html, re.DOTALL)
     return "data-address-osm" in m.group(0)
 
 
-# ── the card ──────────────────────────────────────────────────────────────────
+# ── the page and the row ──────────────────────────────────────────────────────────────────
 
 def test_a_station_is_named_with_its_address(car):
     """Nominatim names a charger it knows by the charger's own name: beside the station it would say it twice."""
     address(WORK, name="Ionity Torino", road="Corso Francia", locality="Torino")
     cid = charge(car, WORK, station="Ionity Torino", url="https://openstreetmap.org/node/1")
-    html = drawer(car)
-    assert where(html, cid) == "📍 Ionity Torino · Corso Francia, Torino"
-    assert osm_marked(html, cid)
+    html = page(car, cid)
+    assert said(html) == "Ionity Torino, Corso Francia, Torino"
+    assert "data-address-osm" in _said(html).group(1)
+    assert row_place(drawer(car), cid) == ("Ionity Torino", False)
 
 
 def test_a_charge_without_a_station_is_named_by_its_address(car):
     address(WORK, road="Corso Francia", locality="Torino")
     cid = charge(car, WORK)
-    html = drawer(car)
-    assert where(html, cid) == "📍 Corso Francia, Torino"
-    assert osm_marked(html, cid)
+    html = page(car, cid)
+    assert said(html) == "Corso Francia, Torino"
+    assert "data-address-osm" in _said(html).group(1)
+    assert row_place(drawer(car), cid) == ("Corso Francia, Torino", True)
 
 
 def test_a_charge_inside_a_charging_place_is_named_by_it(car):
-    """Before any address, and marked, so "42" does not read as a house number; a home charge too."""
+    """Before its address, and marked, so "42" does not read as a house number; a home charge too."""
     address(HOME, road="Via Roma", locality="Torino")
     charging_place(car, (HOME[0] + 0.0003, HOME[1]), "42")               # about 33 m away
     cid = charge(car, HOME, kind="HOME")
-    html = drawer(car)
-    assert where(html, cid) == "📍 42 (charging place)"
-    assert not osm_marked(html, cid)
+    assert said(page(car, cid)) == "42 (charging place), Via Roma, Torino"
+    assert row_place(drawer(car), cid) == ("42 (charging place)", False)
 
 
-def test_an_assigned_place_keeps_its_own_line(car):
+def test_an_assigned_place_names_the_charge_with_its_rate(car):
     address(WORK, road="Corso Francia", locality="Torino")
     charging_place(car, WORK, "Office")
     cid = charge(car, WORK)
     assert car.client.post(f"/api/charges/{cid}/place", data={"place_id": place_id(car, "Office")}).status_code == 200
-    html = drawer(car)
-    assert where(html, cid) == "", "the place line below names it"
-    assert re.search(rf'id="place-{cid}"[^>]*>\s*📍 Office · ', html)
+    assert re.fullmatch(r"Office, Corso Francia, Torino \d\.\d{4} \S+/kWh", said(page(car, cid)))
+    assert row_place(drawer(car), cid) == ("Office", False)
 
 
-def test_without_coordinates_or_an_address_the_line_names_nothing(car):
+def test_without_coordinates_or_an_address_nothing_is_named(car):
     address(HOME, road="Via Roma", locality="Torino")
     typed = charge(car, None)
     unknown = charge(car, SHOP, at=DAY + timedelta(hours=4))
+    assert said(page(car, typed)) is None and said(page(car, unknown)) == ""
     html = drawer(car)
-    assert where(html, typed) == where(html, unknown) == ""
+    assert row_place(html, typed) is None and row_place(html, unknown) is None
 
 
 def test_a_lookup_that_found_no_station_is_named_by_its_address(car):
     """'' is the station lookup's "nothing here", not a name."""
     address(WORK, road="Corso Francia", locality="Torino")
     cid = charge(car, WORK, station="")
-    assert where(drawer(car), cid) == "📍 Corso Francia, Torino"
+    assert said(page(car, cid)) == "Corso Francia, Torino"
 
 
 # ── the routes that redraw the line ───────────────────────────────────────────
@@ -123,7 +145,7 @@ def test_assigning_a_place_and_taking_it_back_redraw_the_line(car):
     charging_place(car, (HOME[0] + 0.0003, HOME[1]), "42")
     charging_place(car, HOME, "Garage", radius_m=10)
     cid = charge(car, HOME, kind="HOME")
-    assert where(drawer(car), cid) == "📍 Garage (charging place)", "the nearest of the two"
+    assert said(page(car, cid)) == "Garage (charging place), Via Roma, Torino", "the nearest of the two"
     done = car.client.post(f"/api/charges/{cid}/place", data={"place_id": place_id(car, "42")}).text
     assert re.search(rf'<div id="loc-{cid}"[^>]*hx-swap-oob="true"', done)
     assert where(done, cid) == ""
@@ -146,15 +168,18 @@ def test_relocating_or_typing_a_station_keeps_the_address(car, monkeypatch):
     assert where(car.client.get(f"/api/charges/{cid}/locate/cancel").text, cid) == "📍 Corso Francia, Torino"
 
 
-# ── the 🧭 ──────────────────────────────────────────────────────────────────────
+# ── looking an address up ─────────────────────────────────────────────────────
+
+LOOK_UP = 'data-look-up="address"'       # in the page's form; it posts to the route below
+
 
 def look_up(cid):
     return f'hx-post="api/charges/{cid}/address"'
 
 
-def test_the_charge_card_has_no_compass_for_the_note_any_more(car):
+def test_the_charges_page_has_no_compass_for_the_note_any_more(car):
     cid = charge(car, WORK)
-    assert f"api/charges/{cid}/auto-note" not in drawer(car)
+    assert f"api/charges/{cid}/auto-note" not in page(car, cid)
     assert car.client.post(f"/api/charges/{cid}/auto-note").status_code in (404, 405)
     card = car.client.get("/settings").text.split('hx-post="api/settings/geocoder"')[1].split("</form>")[0]
     assert "auto_note" not in card
@@ -162,7 +187,7 @@ def test_the_charge_card_has_no_compass_for_the_note_any_more(car):
 
 def test_a_missing_address_is_looked_up_on_request(car, monkeypatch):
     """Whatever the switch in Address lookup says and however old the charge (DAY is weeks ago): its point is
-    asked about once, and the line comes back with the address, without the 🧭."""
+    asked about once, and the line comes back with the address, the page then offering no look-up."""
     import geocode
     from test_the_places_of_recent_trips_are_looked_up import Providers, nominatim, spot
     providers = Providers()
@@ -170,11 +195,11 @@ def test_a_missing_address_is_looked_up_on_request(car, monkeypatch):
     monkeypatch.setattr(geocode, "_get", providers)
     car.set_setting("place_lookup", "0")
     cid = charge(car, WORK, station="Ionity Torino")
-    assert look_up(cid) in drawer(car)
+    assert LOOK_UP in page(car, cid)
     redrawn = car.client.post(f"/api/charges/{cid}/address").text
     assert providers.calls() == [spot(*WORK)]
     assert where(redrawn, cid) == "📍 Ionity Torino · Corso Francia, Torino" and osm_marked(redrawn, cid)
-    assert look_up(cid) not in redrawn
+    assert look_up(cid) not in redrawn and LOOK_UP not in page(car, cid)
 
 
 def _station_with_its_address(car):
@@ -200,7 +225,7 @@ def _only_the_providers_full_text(car):
     return charge(car, WORK, station="Ionity Torino")
 
 
-@pytest.mark.parametrize("make, compass", [
+@pytest.mark.parametrize("make, offered", [
     pytest.param(lambda car: charge(car, WORK, station="Ionity Torino"), True, id="a station without an address"),
     pytest.param(lambda car: charge(car, WORK), True, id="nothing names it"),
     pytest.param(lambda car: charge(car, HOME, kind="HOME"), True, id="at home"),
@@ -213,9 +238,9 @@ def _only_the_providers_full_text(car):
     pytest.param(lambda car: charge(car, (0.0, 0.0)), False, id="no GPS fix"),
     pytest.param(lambda car: charge(car, None), False, id="typed in, without coordinates"),
 ])
-def test_the_compass_shows_only_where_an_address_is_missing(car, make, compass):
+def test_the_look_up_shows_only_where_an_address_is_missing(car, make, offered):
     cid = make(car)
-    assert (look_up(cid) in drawer(car)) is compass
+    assert (LOOK_UP in page(car, cid)) is offered
 
 
 @pytest.mark.parametrize("answer, says", [
@@ -238,14 +263,19 @@ def test_a_lookup_on_request_that_finds_nothing_says_why(car, monkeypatch, answe
 # ── the credit ────────────────────────────────────────────────────────────────
 
 def test_a_list_of_charges_carries_the_credit_and_marks_the_addresses_from_openstreetmap(car):
-    """The credit is always there; base.html shows it only while a card shows an address from OSM."""
+    """The credit is always there; base.html shows it only while a row shows an address from OSM."""
     address(WORK, road="Corso Francia", locality="Torino")
     address(SHOP, provider="geoapify", road="Via Po", locality="Torino")
-    osm = charge(car, WORK, station="Ionity Torino")
+    osm = charge(car, WORK)
     keyed = charge(car, SHOP, at=DAY + timedelta(hours=3))
-    for html in (drawer(car), car.client.get("/api/charges/search?q=torino").text):
+    listed = car.client.get("/charges").text.split('data-in="list"')[1].split('data-in="calendar"')[0]
+    found = car.client.get("/api/charges/search?q=torino").text          # drawn into that list, above its credit
+    assert '<div id="charges-list"' in listed.split("data-charges-list")[1].split(CREDIT)[0]
+    for html in (drawer(car), listed):
         assert html.count(CREDIT) == 1 and "data-charges-list" in html
-        assert osm_marked(html, osm) and not osm_marked(html, keyed)
+    for html in (drawer(car), listed, found):
+        assert row_place(html, osm) == ("Corso Francia, Torino", True)
+        assert row_place(html, keyed) == ("Via Po, Torino", False)
 
 
 # ── the search ────────────────────────────────────────────────────────────────
@@ -266,12 +296,12 @@ def test_the_search_finds_a_charge_by_its_town_or_its_charging_place(car):
     assert found("slow") == [at_home] and found("ionity") == [at_work], "the note and the station as before"
 
 
-def test_the_search_finds_a_charge_by_the_name_its_card_shows(car):
+def test_the_search_finds_a_charge_by_the_name_its_row_shows(car):
     """The provider's full text puts the street between a shop's name and its town."""
     address(SHOP, name="Caffè Aurora", road="Via Nizza", house_number="12", locality="Torino",
             display_name="Caffè Aurora, 12, Via Nizza, San Salvario, Torino, Piemonte, Italia")
     cid = charge(car, SHOP)
-    assert where(drawer(car), cid) == "📍 Caffè Aurora, Torino"
+    assert row_place(drawer(car), cid) == ("Caffè Aurora, Torino", True)
     html = car.client.get("/api/charges/search", params={"q": "Caffè Aurora, Torino"}).text
     assert re.findall(r'data-charge-id="(\d+)"', html) == [str(cid)]
 
@@ -287,7 +317,7 @@ def test_the_search_finds_a_charge_by_the_place_assigned_to_it(car):
 # ── the export ────────────────────────────────────────────────────────────────
 
 def test_the_csv_export_says_where_each_charge_happened(car):
-    """Each charge's place as its card names it, and its address, also where a station names it."""
+    """Each charge's place as its page names it, and its address, also where a station names it."""
     address(WORK, road="Corso Francia", locality="Torino")
     address(HOME, road="Via Roma", locality="Torino")
     charge(car, WORK, station="Ionity Torino")
@@ -298,4 +328,4 @@ def test_the_csv_export_says_where_each_charge_happened(car):
     probe = {"vehicle_id": car.vid, "latitude": WORK[0], "longitude": WORK[1]}
     db_reader.charge_places([probe])
     helpers = set(probe) - {"vehicle_id", "latitude", "longitude", "place", "address"}
-    assert helpers and not helpers & set(rows[0]), "what only a card needs stays out of the export"
+    assert helpers and not helpers & set(rows[0]), "what only a page needs stays out of the export"

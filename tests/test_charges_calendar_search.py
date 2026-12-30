@@ -1,6 +1,6 @@
 """Charges 'calendar' Month view + search — replaces the old year/month/day accordion (still
 used nowhere else) with a lean month grid (day totals only, no per-charge markup until a day is
-clicked) plus a text+advanced-filter search that falls back to the calendar when cleared.
+clicked) plus a text+advanced-filter search of the list, which is whole again when cleared.
 Runs on a tmp_path DB (poller schema), CI-safe."""
 import asyncio
 
@@ -205,16 +205,16 @@ def test_get_charge_local_date_resolves_and_missing_is_none(tmp_path, monkeypatc
     assert db_reader.get_charge_local_date(999) is None
 
 
-# ── main.py wiring: the empty-search fallback and the calendar/day endpoints ─────────
+# ── main.py wiring: the empty search and the calendar/day endpoints ─────────
 
 class _Req:
     """Minimal Starlette Request stand-in — these endpoints only read query params
     (already bound by FastAPI) and pass `request` straight to TemplateResponse."""
 
 
-def test_charges_search_falls_back_to_calendar_when_all_filters_empty(tmp_path, monkeypatch):
-    """No text, no advanced filter set at all → renders the Month calendar, not an empty
-    'no results' list — this is what lets the search bar's own onclear behavior be pure
+def test_charges_search_lists_every_charge_when_all_filters_empty(tmp_path, monkeypatch):
+    """No text, no advanced filter set at all → renders the whole list, not an empty
+    'no results' one — this is what lets the search bar's own onclear behavior be pure
     server logic instead of a client-side branch."""
     pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
     import main
@@ -223,10 +223,22 @@ def test_charges_search_falls_back_to_calendar_when_all_filters_empty(tmp_path, 
     monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
     _seed(pdb, 1, "2026-07-04T10:00:00+00:00", kwh=10)
 
-    resp = asyncio.run(main.charges_search(_Req(), year=2026, month=7))
-    body = resp.body.decode()
-    assert 'id="charges-calendar-month"' in body          # the calendar's own root, not a list
-    assert "charge-card" not in body                       # no cards pre-rendered into the grid
+    body = asyncio.run(main.charges_search(_Req())).body.decode()
+    assert 'data-charge-id="1"' in body
+    assert "data-charges-clear" not in body                # nothing is being searched, so nothing to clear
+    assert main.i18n.get_t("en")("charges_search_no_results") not in body
+
+
+def test_the_calendar_has_no_rows_until_a_day_is_picked(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
+    import main
+    pdb = _setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
+    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", kwh=10)
+
+    body = main._charges_calendar_html(2026, 7, "")
+    assert 'id="charges-calendar-month"' in body and 'data-day="4"' in body
+    assert "data-charge-id" not in body                    # no rows pre-rendered into the grid
 
 
 def test_charges_search_with_text_returns_flat_results(tmp_path, monkeypatch):

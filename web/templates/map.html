@@ -41,8 +41,10 @@
     // A charge opened from a popup leads back to the map as it is when the link is taken.
     ['pointerdown', 'click'].forEach(function (type) {
       document.getElementById('map').addEventListener(type, function (e) {
-        const a = e.target.closest && e.target.closest('a[href^="charges?"]');
-        if (a) a.setAttribute('href', a.getAttribute('href').replace(/&back=.*$/, '') + '&back=' + encodeURIComponent('map' + location.search));
+        const a = e.target.closest && e.target.closest('a[href^="charges"]');
+        if (!a) return;
+        const to = a.getAttribute('href').replace(/[?&]back=.*$/, '');
+        a.setAttribute('href', to + (to.includes('?') ? '&' : '?') + 'back=' + encodeURIComponent('map' + location.search));
       }, true);
     });
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -90,7 +92,7 @@
                 + (s.cost_fmt != null ? ' · ' + s.cost_fmt : '') + '<hr style="margin:6px 0;border-color:var(--line)">'
                 + '<div style="max-height:150px;overflow-y:auto">';
       s.recent.forEach(function (c) {
-        popup += '<div style="margin-bottom:3px"><a href="charges?highlight=' + c.id
+        popup += '<div style="margin-bottom:3px"><a href="charges/' + c.id
               + '" style="color:var(--blue);text-decoration:none">' + (c.started_at || '').replace('T', ' ').slice(0, 16)
               + '</a> — ' + c.kwh + ' kWh' + (c.cost_fmt != null ? ' · ' + c.cost_fmt : '') + '</div>';
       });

@@ -3,8 +3,8 @@
 @arzthilfe: a charge he had entered by hand and marked **Home** comes back as **AC** the moment he
 edits anything on it — the cost, a time, the SoC. He changes one number and loses the type.
 
-The cause is two halves of the same form. The edit panel's selector offers **AC and DC only**
-(`partials/charge_card.html`), while `update_manual_charge` writes
+The cause is two halves of the same form. The edit form's selector offered **AC and DC only**
+(it is `partials/charge_edit.html` now), while `update_manual_charge` wrote
 
     loc_type = "FAST" if ct == "DC" else "AC"
 
@@ -95,13 +95,16 @@ def test_both_forms_offer_the_same_five_types(typed):
     import main
     from starlette.testclient import TestClient
     db_reader.set_setting("setup_complete", "1")
-    html = TestClient(main.app).get("/charges").text
-    selects = re.findall(r'<select name="charge_type".*?</select>', html, re.S)
-    assert selects, "no charge-type selector on the Charges page"
-    for block in selects:
-        offered = set(re.findall(r'<option value="([A-Z]+)"', block))
+    cli = TestClient(main.app)
+    # The form that adds a past charge, on the Charges page, and the one that corrects it, on the charge's own.
+    page = cli.get("/charges").text
+    add = re.search(r'<select name="charge_type".*?</select>', page, re.S).group(0)
+    form = re.search(r'<dialog class="sheet" id="charge-edit".*?</dialog>', cli.get("/charges/1").text, re.S).group(0)
+    picks = re.findall(r'<input type="radio" name="type" value="([A-Z]+)"( checked)?>', form)
+    for offered in (set(re.findall(r'<option value="([A-Z]+)"', add)), {key for key, _ in picks}):
         assert offered == set(db_reader.CHARGE_TYPES), \
             f"a form offers {sorted(offered)}, Mate types charges as {sorted(db_reader.CHARGE_TYPES)}"
+    assert [key for key, on in picks if on] == ["HOME"], "the edit form does not open on the type the charge has"
 
 
 def test_a_measured_charge_is_still_refused(tmp_path, monkeypatch):

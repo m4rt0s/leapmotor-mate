@@ -65,11 +65,12 @@ def test_a_healthy_total_is_unchanged():
 
 # ── one rule, not two ────────────────────────────────────────────────────────
 
-def test_the_charge_card_no_longer_carries_its_own_copy_of_the_rule():
+def test_a_charges_page_and_row_carry_no_copy_of_the_rule():
     """The card used to decide this itself (`_eff <= 100`). With the policy in the helper, a second
     copy is how the two screens drifted apart in the first place (#229)."""
-    card = (ROOT / "web/templates/partials/charge_card.html").read_text()
-    assert "_eff <= 100" not in card, "the card is still deciding this on its own"
+    for name in ("charge_detail.html", "partials/charge_row.html"):
+        source = (ROOT / "web/templates" / name).read_text()
+        assert "<= 100" not in source, f"{name} is deciding this on its own"
 
 
 def test_the_wallbox_page_shows_a_withheld_ratio_as_a_dash():

@@ -1,0 +1,149 @@
+{# Every charge, as a list to search or as a calendar. Both are drawn with the page; the switch only shows one of them, and
+   the browser remembers which. #}
+<section class="mb-6" data-charges-history data-view="list">
+  <div class="mb-4 flex items-center justify-between flex-wrap gap-3">
+    <h2 class="text-lg font-semibold text-white">{{ t('charges_history') }}</h2>
+    <div class="charge-views" role="group" aria-label="{{ t('charges_history') }}">
+      <button type="button" data-show="list" aria-pressed="true">{{ t('charges_view_list') }}</button>
+      <button type="button" data-show="calendar" aria-pressed="false">{{ t('charges_view_calendar') }}</button>
+    </div>
+  </div>
+
+  <div data-in="list">
+    <form id="charges-search-form" class="mb-5" hx-get="api/charges/search" hx-target="#charges-list" hx-swap="innerHTML" hx-sync="this:replace"
+          hx-trigger="input changed delay:300ms from:#charges-search-q, change, submit">
+      {% if station %}<input type="hidden" name="station" value="{{ station }}">{% endif %}
+      <div class="flex gap-2">
+        <input id="charges-search-q" type="search" name="q" autocomplete="off" class="charge-field flex-1 min-w-0"
+               placeholder="{{ t('charges_search_placeholder') }}" aria-label="{{ t('charges_search_placeholder') }}">
+        <button type="button" class="charge-button" data-charges-filters aria-expanded="false" aria-controls="charges-adv-filters" aria-label="{{ t('charges_search_advanced') }}">
+          {{ line.icon('filter', 'w-4 h-4') }}<span class="hidden sm:inline">{{ t('charges_search_advanced') }}</span><b data-charges-used hidden></b></button>
+      </div>
+      <div class="charge-spans">
+        {% for key, since in spans %}<button type="button" data-from="{{ since }}" aria-pressed="{{ 'false' if since else 'true' }}">{{ t(key) }}</button>{% endfor %}
+      </div>
+      <div id="charges-adv-filters" class="card mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3" hidden>
+        <label class="charge-label"><span>{{ t('type') }}</span>
+          <select name="type" class="charge-field">
+            <option value="">{{ t('charges_search_all_types') }}</option>
+            {% for key, info in charge_types.items() %}<option value="{{ key }}">{{ info.label }}</option>{% endfor %}
+            {# Not a type any more, still a filter: the charges priced by hand with no type (add-on #2). #}
+            <option value="MANUAL">{{ t('charge_manual') }}</option>
+          </select></label>
+        <label class="charge-label"><span>{{ t('charges_search_date_from') }}</span><input type="date" name="date_from" class="charge-field"></label>
+        <label class="charge-label"><span>{{ t('charges_search_date_to') }}</span><input type="date" name="date_to" class="charge-field"></label>
+        {% for name in ('kwh_min', 'kwh_max', 'cost_min', 'cost_max') %}
+        <label class="charge-label"><span>{{ t('charges_search_' ~ name) }}</span><input type="number" step="0.01" min="0" name="{{ name }}" class="charge-field"></label>
+        {% endfor %}
+      </div>
+    </form>
+    <div data-charges-list>
+      <div id="charges-list" aria-live="polite">{{ list_html|safe }}</div>
+      {% with address_credit = true %}{% include "partials/_address_credit.html" %}{% endwith %}
+    </div>
+  </div>
+
+  <div data-in="calendar">
+    {% if cal_years and cal_years|length > 1 %}
+    {# Year jump: only years with actual charges, so it never lists empty years. #}
+    <div class="charge-spans mb-4">
+      {% for y in cal_years %}
+      <button type="button" hx-get="api/charges/calendar?year={{ y }}&month={{ cal_month }}{% if station %}&station={{ station }}{% endif %}"
+              hx-target="#charges-calendar-month-wrap" hx-swap="innerHTML">{{ y }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="card" id="charges-calendar-month-wrap"
+         hx-get="api/charges/calendar?year={{ cal_year }}&month={{ cal_month }}{% if station %}&station={{ station }}{% endif %}{% if cal_open_day %}&open_day={{ cal_open_day }}{% endif %}"
+         hx-trigger="load" hx-swap="innerHTML">
+      {# Server-rendered, so the history is on the page BEFORE any extra request happens. The htmx
+         load above then replaces it with the same grid plus the remembered day's drawer — and if
+         that request ever fails, this is what stays on screen instead of a silent empty box (#240). #}
+      {{ calendar_html|safe }}
+    </div>
+  </div>
+</section>
+<script>
+(function () {
+  const HIGHLIGHT = {{ highlight }}, KEY = 'lm_charges_view';
+  const box = document.querySelector('[data-charges-history]'), form = document.getElementById('charges-search-form');
+  function show(view) {
+    box.dataset.view = view;
+    box.querySelectorAll('[data-show]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.show === view)); });
+  }
+  {% if back_link %}
+  // The page that led to this list goes along to a charge, so that the way back from it is still here afterwards.
+  ['pointerdown', 'click'].forEach(function (type) {
+    box.addEventListener(type, function (e) {
+      const a = e.target.closest('a.charge-row'), href = a && a.getAttribute('href');
+      if (a && !href.includes('list_back=')) a.setAttribute('href', href + (href.includes('?') ? '&' : '?') + 'list_back=' + {{ back_link.href|urlencode|tojson }});
+    }, true);
+  });
+  {% endif %}
+  let kept = null;
+  try { kept = localStorage.getItem(KEY); } catch (e) {}                       // a browser that blocks storage starts on the list
+  show(kept === 'calendar' ? 'calendar' : 'list');
+  box.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-show]');
+    if (!b) return;
+    show(b.dataset.show);
+    try { localStorage.setItem(KEY, b.dataset.show); } catch (e) {}
+  });
+
+  // The filters. The quick spans only fill in the two dates, so the dates always say what the list is showing.
+  const panel = document.getElementById('charges-adv-filters'), more = form.querySelector('[data-charges-filters]'), used = form.querySelector('[data-charges-used]');
+  const from = form.elements.date_from, to = form.elements.date_to;
+  function sync() {
+    const n = [].filter.call(panel.querySelectorAll('select, input'), function (f) { return f.value; }).length;
+    used.hidden = !n;
+    used.textContent = n;
+    form.querySelectorAll('[data-from]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.from === from.value && !to.value)); });
+  }
+  form.addEventListener('change', sync);
+  form.addEventListener('submit', function (e) { e.preventDefault(); });
+  form.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-from]');
+    if (!b) return;
+    from.value = b.dataset.from;
+    to.value = '';
+    form.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  more.addEventListener('click', function () { panel.hidden = !panel.hidden; more.setAttribute('aria-expanded', String(!panel.hidden)); });
+  document.getElementById('charges-list').addEventListener('click', function (e) {
+    if (!e.target.closest('[data-charges-clear]')) return;
+    form.reset();
+    form.dispatchEvent(new Event('change', { bubbles: true }));
+    form.elements.q.focus({ preventScroll: true });
+  });
+  addEventListener('pageshow', function (e) {                                  // back from a charge, with the filters as they were
+    if (e.persisted) return;                                                   // the browser kept the whole page, its list and place included
+    if ([].some.call(form.elements, function (f) { return f.name && f.type !== 'hidden' && f.value; })) form.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  // A charge reached via ?highlight=<id>, its page's way back here among them: marked in the list where the list holds it,
+  // else in the calendar, which the server opened on its day.
+  //
+  // 🔴 Not on htmx:afterSwap ALONE. The grid is drawn into the page, so the row is already there before any request
+  // runs, and the htmx load then REPLACES it with a fresh unstyled node. So: mark now, and again after each swap.
+  if (!HIGHLIGHT) return;
+  const row = function (where) { return box.querySelector('[data-in="' + where + '"] [data-charge-id="' + HIGHLIGHT + '"]'); };
+  const where = box.dataset.view === 'list' && row('list') ? 'list' : 'calendar';
+  let scrolled = false;
+  show(where);
+  function mark() {
+    const at = row(where);
+    if (!at) return;
+    at.setAttribute('data-marked', '');
+    if (scrolled) return;
+    scrolled = true;
+    requestAnimationFrame(function () { at.scrollIntoView({ block: 'center' }); });
+  }
+  mark();
+  if (where === 'calendar') document.body.addEventListener('htmx:afterSettle', function (e) {
+    if (!e.target || e.target.id !== 'charges-calendar-month-wrap') return;
+    // The block's own load may bring a remembered range of days back around the row and move it: go to it once more.
+    if (!mark.again) { mark.again = true; scrolled = false; }
+    mark();
+  });
+})();
+</script>

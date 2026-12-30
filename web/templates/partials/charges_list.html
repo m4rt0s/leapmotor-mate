@@ -1,0 +1,24 @@
+{# GET /api/charges/search response, and the list the Charges page draws itself: the charges under their days, newest
+   first, a part at a time. The end of a part asks for the next one when it scrolls into view and is replaced by it. #}
+{% import 'partials/_line_icons.html' as line %}
+{% if searching and not offset %}
+{# What the filters found, with the period's own total (disc #263, @joeyoong): his electricity is billed 22nd→21st, which
+   no calendar month adds up. Same figures, same words, same source as the month strip. #}
+<div class="mb-5 flex items-center justify-between flex-wrap gap-x-4 gap-y-2">
+  {% if search_total.count %}{% with day_totals = search_total %}{% include "partials/_charges_day_totals.html" %}{% endwith %}
+  {% else %}<span class="text-sm text-slate-400">{{ t('charges_search_no_results') }}</span>{% endif %}
+  <button type="button" class="charge-act text-sm" data-charges-clear>{{ t('charges_station_clear') }}</button>
+</div>
+{% endif %}
+{% for d in days %}
+<section class="charge-day">
+  <div class="mb-2 flex items-center justify-between flex-wrap gap-2">
+    <h3 class="text-sm font-semibold text-white">{{ d.label }}</h3>
+    {% if d.charges|length > 1 %}{% with day_totals = d.totals %}{% include "partials/_charges_day_totals.html" %}{% endwith %}{% endif %}
+  </div>
+  {% for c in d.charges %}{% include "partials/charge_row.html" %}{% endfor %}
+</section>
+{% endfor %}
+{% if more %}
+<div class="py-6 text-center text-sm text-slate-400" hx-get="api/charges/search?{{ more }}" hx-trigger="intersect once" hx-swap="outerHTML">{{ t('events_loading_more') }}</div>
+{% endif %}

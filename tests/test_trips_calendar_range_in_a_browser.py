@@ -67,6 +67,8 @@ class Calendar:
                      if phone else browser.new_page(viewport={"width": 1280, "height": 900}))
         self.page.add_init_script(COUNT_CALENDAR_SWAPS)
         self.page.on("request", lambda r: f"/api/{name}/calendar/day?" in r.url and self.asked.append(r.url))
+        if name == "charges":                             # its history opens on the list
+            self.page.add_init_script("localStorage.setItem('lm_charges_view', 'calendar')")
         assert self.page.goto(f"{mate}/{name}").status == 200
         self.settle(1)                                    # the block's own load
         # The blocks above the calendar load on their own and push it down: a gesture aimed at a
@@ -281,10 +283,10 @@ def test_a_link_to_a_charge_in_the_remembered_range_lands_on_it(browser, mate):
     cal.page.goto(f"{mate}/charges?highlight=1")
     cal.settle(1)
     cal.page.wait_for_load_state("networkidle")
-    cal.page.wait_for_function("""() => new Promise(r => { const c = document.getElementById('charge-card-1');
+    cal.page.wait_for_function("""() => new Promise(r => { const c = document.querySelector('[data-in=calendar] [data-charge-id=\"1\"]');
       const y = c.getBoundingClientRect().top; setTimeout(() => r(c.getBoundingClientRect().top === y), 300); })""")
     assert cal.ringed() == [3, 5]
-    top = cal.page.locator("#charge-card-1").bounding_box()["y"]
+    top = cal.page.locator('[data-in=calendar] [data-charge-id="1"]').bounding_box()["y"]
     assert 0 <= top < 900 - 60, ("the linked charge is out of sight", top)
 
 

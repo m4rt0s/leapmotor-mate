@@ -49,7 +49,7 @@ def test_the_premise_changed_and_this_file_knows_it():
 
 
 def test_an_unfinished_selection_stops_the_reload():
-    assert "document.querySelector('[data-holds-selection]')" in _refresh_block()
+    assert "document.querySelector('[data-holds-selection], dialog[open]')" in _refresh_block()
 
 
 def test_an_open_merge_dialog_stops_the_reload():

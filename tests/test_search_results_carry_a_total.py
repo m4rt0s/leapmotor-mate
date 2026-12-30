@@ -51,7 +51,7 @@ def test_empty_search_totals_are_empty_not_zeroed():
 
 
 @pytest.mark.parametrize("tpl,needle", [
-    ("charges_search_results.html", "search_total"),
+    ("charges_list.html", "search_total"),
     ("trips_search_results.html", "search_total"),
 ])
 def test_both_result_templates_render_the_total(tpl, needle):
