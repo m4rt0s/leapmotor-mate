@@ -248,6 +248,14 @@ def test_the_search_offers_manual_among_the_types():
     assert re.search(r'<option value="MANUAL">\s*✎ charge_manual\s*</option>', select.group(0))
 
 
+def _home_public(html):
+    """The Home vs Public part of the totals, and the number of charges each piece of its bar stands for."""
+    card = html[html.index("home_public_distribution"):html.index("ac_dc_distribution")]
+    bar = re.search(r"data-split>(.*?)</div>", card, re.S)
+    assert bar, "no Home vs Public bar"
+    return card, [int(n) for n in re.findall(r"flex:(\d+)", bar.group(1))]
+
+
 def test_the_home_public_card_draws_the_manual_charges():
     ac_dc = {"ac": {"count": 2, "kwh": 20.0}, "dc": {"count": 3, "kwh": 30.0}, "total": 5,
              "home_count": 1, "home_kwh": 10.0, "public_count": 0, "public_kwh": 0.0,
@@ -257,14 +265,10 @@ def test_the_home_public_card_draws_the_manual_charges():
                    cal_open_day=0, cal_years=[2026], highlight=0, vehicle={},
                    charges_have_odometer=True, request=type("R", (), {"headers": {}})(),
                    page="charges", version="test", demo=False)
-    start = html.index("home_public_distribution")
-    card = html[start:html.index("<script>", start)]
+    card, parts = _home_public(html)
     assert "charge_manual" in card
-    series = re.search(r"getElementById\('homepublic-chart'\).*?series: \[([^\]]*)\]", html, re.S)
-    assert series, "no Home vs Public ring"
-    # home, public, free, manual, unconfirmed — the free slot is there but empty without free charges
-    assert [int(x) for x in series.group(1).split(",")] == [1, 0, 0, 3, 1]
-    assert "charge_free" not in card, "a free tile with no free charges"
+    assert parts == [1, 3, 1]                 # home, manual, unconfirmed: a kind with no charges has no piece
+    assert "charge_free" not in card, "a free part with no free charges"
 
 
 def test_the_home_public_card_shows_free_charges_only_when_there_are_some():
@@ -277,11 +281,9 @@ def test_the_home_public_card_shows_free_charges_only_when_there_are_some():
                    cal_open_day=0, cal_years=[2026], highlight=0, vehicle={},
                    charges_have_odometer=True, request=type("R", (), {"headers": {}})(),
                    page="charges", version="test", demo=False)
-    start = html.index("home_public_distribution")
-    card = html[start:html.index("<script>", start)]
-    assert "charge_free" in card and "· 40%" in card      # 2 of 5 sessions
-    series = re.search(r"getElementById\('homepublic-chart'\).*?series: \[([^\]]*)\]", html, re.S)
-    assert [int(x) for x in series.group(1).split(",")] == [2, 1, 2, 0, 0]
+    card, parts = _home_public(html)
+    assert "charge_free" in card and ">40%<" in card      # 2 of 5 sessions
+    assert parts == [2, 1, 2]                             # home, public, free
 
 
 def test_the_monthly_report_prints_the_manual_line(tmp_path, monkeypatch):

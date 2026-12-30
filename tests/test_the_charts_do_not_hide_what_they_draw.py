@@ -200,31 +200,32 @@ def test_the_nominal_label_does_not_cover_the_newest_dots(mate_url):
         f"(#268)")
 
 
-# ── #269 — the ring's total must be readable ─────────────────────────────────────────────────────
-def test_the_charges_ring_prints_its_total_legibly(mate_url):
-    page, browser, pw, status, errors = _open(mate_url, "/charges", "charges-donut.png")
+# ── #269 — the totals must be readable, now bars with their counts under them ─────────────────────────────────────────────────────
+def test_the_charges_totals_are_legible(mate_url):
+    page, browser, pw, status, errors = _open(mate_url, "/charges", "charges-totals.png")
     try:
         assert status == 200, f"Charges did not render: HTTP {status}"
         seen = page.evaluate(
             """() => {
-                 const v = document.querySelector('.apexcharts-datalabel-value');
-                 if (!v) return {value: false};
-                 const fill = getComputedStyle(v).fill || v.getAttribute('fill');
-                 const m = fill.match(/[\\d.]+/g) || [];
-                 const [r, g, b] = m.map(Number);
+                 const box = document.querySelector('[data-charge-totals]');
+                 if (!box) return null;
                  // Relative luminance, the same quantity a contrast ratio is built from. The card
-                 // behind it is #1e293b — luminance about 0.02 — so anything dark is unreadable
-                 // there whatever its exact shade.
-                 const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-                 return {value: true, text: v.textContent.trim(), fill: fill, lum: lum};
+                 // behind is dark, so anything dark is unreadable there whatever its exact shade.
+                 const lum = e => { const [r, g, b] = getComputedStyle(e).color.match(/[\\d.]+/g).map(Number);
+                                    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+                 return [...box.querySelectorAll('[data-split]')].map(bar => {
+                   const counts = [...bar.parentElement.querySelectorAll('li b')];
+                   return {total: counts.reduce((n, e) => n + +e.textContent, 0), lum: Math.min(...counts.map(lum)),
+                           drawn: [...bar.children].every(i => i.getBoundingClientRect().width > 0)};
+                 });
                }""")
     finally:
         browser.close()
         pw.stop()
 
     assert errors == [], "Charges threw in the browser:\n  " + "\n  ".join(errors)
-    assert seen["value"], "the ring drew no centre value — the seed never reached the chart"
-    assert seen["text"] == "8", f"the ring's total reads {seen['text']!r}, not the 8 seeded charges"
-    assert seen["lum"] > 0.5, (
-        f"the total in the middle of the ring is {seen['fill']} (luminance {seen['lum']:.2f}) on a "
-        f"#1e293b card — that is the invisible number @adoewa photographed (#269)")
+    assert seen and len(seen) == 2, "Home vs Public and AC vs DC — the seed never reached the totals"
+    for split in seen:
+        assert split["total"] == 8, f"the parts add up to {split['total']}, not the 8 seeded charges"
+        assert split["drawn"], "a part with charges has no piece of the bar"
+        assert split["lum"] > 0.5, f"a count of luminance {split['lum']:.2f} on a dark card — the invisible number of #269"

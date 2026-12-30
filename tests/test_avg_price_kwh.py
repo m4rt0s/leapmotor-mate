@@ -150,10 +150,11 @@ def _tpl(name):
             / "web" / "templates" / name).read_text()
 
 
-def test_the_card_exists_on_the_charges_page():
+def test_the_figure_exists_on_the_charges_page():
     src = _tpl("charges.html")
-    assert "stats.avg_price" in src
-    assert "lg:grid-cols-6" in src, "six cards need six columns, or the last one wraps alone"
+    totals = src[src.index("data-charge-totals"):src.index("ac_dc.total > 0 %}\n  {#")]
+    for figure in ("total_kwh", "battery_kwh", "session_count", "total_cost", "avg_price", "avg_duration_h", "peak_power_kw"):
+        assert f"stats.{figure}" in totals, f"the totals no longer say {figure}"
 
 
 def test_both_pages_quote_the_price_to_three_decimals():

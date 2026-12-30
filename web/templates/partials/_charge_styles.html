@@ -26,6 +26,12 @@
   .charge-track { position: relative; height: .5rem; border-radius: 99px; overflow: hidden; background: var(--raised); }
   .charge-track i { position: absolute; top: 0; bottom: 0; left: 0; }
 
+  .charge-split { display: flex; gap: 2px; height: .625rem; border-radius: 99px; overflow: hidden; background: var(--raised); }
+  .charge-split i { min-width: 4px; }
+  .charge-split-part { display: grid; grid-template-columns: .625rem 1fr auto 6.5rem 3rem; align-items: center; column-gap: .625rem; font-variant-numeric: tabular-nums; }
+  .charge-split-part i { width: .625rem; height: .625rem; border-radius: 50%; }
+  .charge-split-part > :nth-child(n + 4) { text-align: right; }
+
   /* The battery now, and its limit: one bar, and a handle on it over the half the car accepts (50 to 100%). */
   .charge-now-label { font-size: .8125rem; color: var(--muted); }
   .charge-now-part { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
