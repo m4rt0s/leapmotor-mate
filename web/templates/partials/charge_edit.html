@@ -1,0 +1,187 @@
+{# Everything about one charge that its owner can correct, in one form. It sends only what changed, each to the route that has
+   always kept it, so every rule those routes hold (what a type does to the price, what an empty cost means, which times a
+   reconstructed charge may take) is still theirs. Expects `charge` as `c`, `charge_types`, `charging_places`, `currency`. #}
+{% set e = charge_energy(c) %}
+{% set typed = c.manual_entry %}
+{% set retimed = c.reconstructed and not c.manual_entry and not c.is_merged %}
+{% macro number(name, value, unit, dec=2) %}<span class="sheet-unit"><input id="ce-{{ name }}" name="{{ name }}" type="text" inputmode="decimal" autocomplete="off" value="{{ value|dec(dec) if value is not none }}"><span>{{ unit }}</span></span>{% endmacro %}
+{% include "partials/_sheet.html" %}
+<dialog class="sheet" id="charge-edit" aria-labelledby="charge-edit-title" tabindex="-1">
+  <form novalidate>
+    <header><h2 id="charge-edit-title">{{ t('charge_edit_title') }}</h2>
+      <button type="button" class="sheet-x" data-sheet-close aria-label="{{ t('btn_close') }}">{{ line.icon('close') }}</button></header>
+    <div class="sheet-body">
+      <fieldset class="sheet-field"><legend>{{ t('manual_charge_type') }}</legend>
+        <div class="sheet-picks">{% for key, meta in charge_types.items() %}<label><input type="radio" name="type" value="{{ key }}"{% if c.location_type == key %} checked{% endif %}><span>{{ meta.label }}</span></label>{% endfor %}</div>
+      </fieldset>
+
+      {% if charging_places %}
+      <div class="sheet-field"><label for="ce-place">{{ t('place_assign') }}</label>
+        <select id="ce-place" name="place"><option value="0">{{ t('place_none') }}</option>
+          {% for p in charging_places %}<option value="{{ p.id }}"{% if c.charging_place_id == p.id %} selected{% endif %}>{{ p.name }}, {{ p.rate|dec(4) }} {{ currency.symbol }}/kWh</option>{% endfor %}</select>
+        <small><a href="costs#charging-places" class="underline">{{ t('places_title') }}</a></small></div>
+      {% endif %}
+
+      {# A typed-in charge always shows its cost, as its form always has; a measured one only a price typed by hand, so that an
+         estimate is never saved as if it had been paid. #}
+      <div class="sheet-field" data-cost><label for="ce-cost">{{ t('charge_price_paid') }}</label>
+        {{ number('cost', c.cost if typed or c.cost_manual else none, currency.symbol) }}
+        <small>{% if c.cost is not none and not c.cost_manual and not c.is_free and not typed %}{{ c.cost|money }} {{ t('cost_basis_default') }} {% endif %}{{ t('charge_price_hint') }}</small></div>
+      <label class="sheet-tick" data-for="HOME" title="{{ t('charge_free_hint') }}"><input type="checkbox" name="free" value="1"{% if c.is_free %} checked{% endif %}><span>{{ t('charge_free') }}</span></label>
+
+      {# #222 the charger's own kWh, where Mate has no meter to read; #272 the solar kWh, taken off what the wallbox measured. #}
+      {# A reading of the wallbox is a home charge's meter: whether there is one is asked of the reading, not of the saved type,
+         because the type may be being chosen here. #}
+      {% set metered = (c.ac_energy_kwh or 0) > 0 %}
+      {% if gross_kwh_ok() %}
+      <div class="sheet-field" data-for="{{ 'AC FAST HPC FREE' if metered or solar_mode_on() else 'HOME AC FAST HPC FREE' }}"><label for="ce-gross">kWh {{ t('gross_kwh_short') }}</label>
+        {{ number('gross', e.gross_kwh, 'kWh') }}<small>{{ t('gross_kwh_help') }}</small></div>
+      {% endif %}
+      {% if solar_mode_on() and solar_kwh_ok() %}
+      {% if metered %}
+      <div class="sheet-field" data-for="HOME"><label for="ce-solar">{{ t('solar_kwh_label') }}</label>
+        {{ number('solar', c.solar_kwh or none, 'kWh') }}<small>{{ t('solar_kwh_help') }}</small></div>
+      {% else %}<p class="text-[13px] text-slate-400" data-for="HOME">{{ t('solar_kwh_label') }}: {{ t('solar_kwh_no_meter') }}</p>{% endif %}
+      {% endif %}
+
+      <div class="sheet-field" data-for="AC FAST HPC FREE NONE"><label for="ce-station">{{ t('charge_station') }}</label>
+        <input id="ce-station" name="station" type="text" maxlength="200" autocomplete="off" value="{{ c.location_name or '' }}">
+        <small>{{ t('charger_locator_manual_hint') }}</small>
+        {% if has_fix %}<button type="button" class="sheet-link" data-look-up="locate">{{ t('charger_locator_relocate_hint') }}</button><div class="sheet-found" role="status"></div>{% endif %}
+      </div>
+      {% if c.gps_fix and not c.address_found and not c.place_charging and not c.charging_place_name %}
+      <div><button type="button" class="sheet-link" data-look-up="address">{{ t('charge_place_look_up') }}</button><div class="sheet-found" role="status"></div></div>
+      {% endif %}
+
+      {% if typed or retimed %}
+      <div class="sheet-row">
+        <div class="sheet-field"><label for="ce-start">{{ t('charge_times_start') }}</label><input id="ce-start" name="start" type="datetime-local" max="9999-12-31T23:59" value="{{ c.started_at[:16] if c.started_at }}"></div>
+        <div class="sheet-field"><label for="ce-end">{{ t('charge_times_end') if retimed else t('charge_edit_end') }}</label><input id="ce-end" name="end" type="datetime-local" max="9999-12-31T23:59" value="{{ c.ended_at[:16] if c.ended_at and c.ended_at != c.started_at }}"></div>
+      </div>
+      {% if retimed %}<p class="text-[13px] text-slate-400" style="margin-top:-.75rem">{{ t('charge_times_hint') }}</p>{% endif %}
+      {% endif %}
+      {% if typed %}
+      <div class="sheet-row">
+        <div class="sheet-field"><label for="ce-energy">{{ t('energy') }}</label>{{ number('energy', c.energy_added_kwh, 'kWh') }}</div>
+        {% if c.odometer_km is defined %}<div class="sheet-field"><label for="ce-odometer">{{ t('manual_charge_odometer') }}</label>{{ number('odometer', dist_val(c.odometer_km, 0) if c.odometer_km else none, dist_unit(), 0) }}</div>{% endif %}
+        <div class="sheet-field"><label for="ce-start_soc">{{ t('charge_soc_start') }}</label>{{ number('start_soc', c.start_soc, '%', 1) }}</div>
+        <div class="sheet-field"><label for="ce-end_soc">{{ t('charge_soc_end') }}</label>{{ number('end_soc', c.end_soc, '%', 1) }}</div>
+      </div>
+      {% endif %}
+
+      <div class="sheet-field"><label for="ce-note">{{ t('fuel_note') }}</label>
+        <textarea id="ce-note" name="note" rows="3" maxlength="1000" placeholder="{{ t('note_ph_charge') }}">{{ c.note or '' }}</textarea></div>
+    </div>
+    <footer><p class="sheet-error" role="alert"></p>
+      <button type="button" data-sheet-close>{{ t('cancel') }}</button><button type="submit">{{ t('save') }}</button></footer>
+  </form>
+</dialog>
+<p id="charge-saved" role="status" class="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 rounded-lg px-5 py-3 text-sm font-medium empty:hidden" style="background:var(--text);color:var(--page)"></p>
+<script>
+(function () {
+  const TYPED = {{ (typed or false)|tojson }}, api = 'api/charges/{{ c.id }}/', KEY = 'mate.chargeSaved';
+  const dialog = document.getElementById('charge-edit'), sheet = mateSheet(dialog), form = sheet.form, field = form.elements;
+  const NUMBERS = ['cost', 'gross', 'solar', 'energy', 'odometer', 'start_soc', 'end_soc'];
+  let was, stationUrl = null, stale = false;
+
+  function read() {
+    const v = {};
+    ['type', 'place', 'station', 'start', 'end', 'note'].concat(NUMBERS).forEach(function (n) { v[n] = field[n] ? field[n].value.trim() : ''; });
+    v.free = !!(field.free && field.free.checked);
+    return v;
+  }
+  // Which fields a charge has follows its type, as it is being chosen.
+  function fit() {
+    const type = field.type.value;
+    form.querySelectorAll('[data-for]').forEach(function (n) { n.hidden = !n.dataset.for.split(' ').includes(type || 'NONE'); });
+    form.querySelector('[data-cost]').hidden = type === 'FREE' || (type === 'HOME' && field.free.checked);
+  }
+  form.addEventListener('change', fit);
+  document.querySelectorAll('[data-charge-edit]').forEach(function (b) {
+    b.addEventListener('click', function () { fit(); was = read(); sheet.open(b.dataset.chargeEdit === 'type' ? field.type[0] : null); });
+  });
+  dialog.addEventListener('close', function () {
+    stationUrl = null;
+    form.querySelectorAll('.sheet-found').forEach(function (n) { n.replaceChildren(); });
+    if (stale) location.reload();
+  });
+
+  // One station near the charge is taken by the route at once; of several, the reader picks.
+  form.querySelectorAll('[data-look-up]').forEach(function (b) {
+    const out = b.nextElementSibling;
+    b.addEventListener('click', function () {
+      b.disabled = true; out.textContent = {{ (t('loading') ~ '…')|tojson }};
+      mateSend(api + b.dataset.lookUp, {}).then(function (doc) {
+        const said = doc.querySelector('[data-lookup-said], [data-place-lookup-said]'), choices = doc.querySelectorAll('[data-station-choice]'), named = doc.querySelector('input[name="name"]');
+        out.replaceChildren();
+        if (choices.length) {
+          choices.forEach(function (f) {
+            const pick = document.createElement('button'), about = document.createElement('small');
+            pick.type = 'button'; pick.textContent = f.elements.name.value; about.textContent = f.dataset.stationChoice; pick.append(about);
+            pick.addEventListener('click', function () { field.station.value = f.elements.name.value; stationUrl = f.elements.url.value; out.replaceChildren(); });
+            out.append(pick);
+          });
+          return;
+        }
+        if (said) { out.textContent = said.textContent.trim(); return; }
+        stale = true;
+        if (b.dataset.lookUp === 'locate' && named) field.station.value = was.station = named.value;
+        out.textContent = {{ t('note_saved')|tojson }};
+      }).catch(function (e) { out.textContent = e.message; }).finally(function () { b.disabled = false; });
+    });
+  });
+  if (field.station) field.station.addEventListener('input', function () { stationUrl = null; });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    const now = read(), jobs = [], num = function (n) { return now[n].replace(',', '.'); };
+    const changed = function (n) { return field[n] && now[n] !== was[n] && !(field[n].closest && field[n].closest('[hidden]')); };
+    const wrong = NUMBERS.find(function (n) { return field[n] && !field[n].closest('[hidden]') && now[n] && !/^\d+([.,]\d+)?$/.test(now[n]); });
+    if (wrong) return sheet.fail({{ t('sheet_number')|tojson }}, field[wrong]);
+    if (field.start && now.end && now.end <= now.start) return sheet.fail({{ t('charge_times_order')|tojson }}, field.end);
+
+    const start = now.start.split('T'), end = (now.end || 'T').split('T');
+    const times = { date: start[0], time: start[1] || '', end_date: end[0], end_time: end[1] };
+    if (TYPED) {
+      // The form of a typed-in charge has always been saved whole: a field left out of it would be cleared.
+      if (['type', 'cost', 'start', 'end', 'energy', 'odometer', 'start_soc', 'end_soc'].some(function (n) { return now[n] !== was[n]; }))
+        jobs.push(['edit', Object.assign(times, { energy: num('energy'), cost: num('cost'), start_soc: num('start_soc'), end_soc: num('end_soc'),
+                                                  odometer: num('odometer'), charge_type: now.type })]);
+    } else {
+      if (changed('start') || changed('end')) jobs.push(['times', times]);
+    }
+    if (changed('place')) jobs.push(['place', { place_id: now.place }]);
+    if (!TYPED && now.type && now.type !== was.type) jobs.push(['type', { location_type: now.type }]);
+    if (changed('gross')) jobs.push(['gross-kwh', { gross_kwh: num('gross') || '0' }]);      // an empty box means "leave it" there; a zero takes it back
+    if (changed('solar')) jobs.push(['solar-kwh', { solar_kwh: num('solar') || '0' }]);
+    if (changed('free')) jobs.push(['free', { is_free: now.free ? '1' : '0' }]);
+    if (!TYPED && changed('cost')) jobs.push(['cost', { cost: num('cost') }]);
+    if (changed('station')) jobs.push(stationUrl !== null || !now.station ? ['locate/confirm', { name: now.station, url: stationUrl || '' }]
+                                                                         : ['locate/manual', { name: now.station }]);
+    if (changed('note')) jobs.push(['note', { note: now.note }]);
+    if (!jobs.length) return sheet.close();
+    sheet.busy(true);
+    jobs.reduce(function (before, job) {
+      return before.then(function () { return mateSend(api + job[0], job[1]); }).then(function (doc) {
+        const said = job[0].startsWith('locate') && doc.querySelector('[data-lookup-said], [data-place-lookup-said]');
+        if (said) throw new Error(said.textContent.trim());
+        stale = true;
+      });
+    }, Promise.resolve()).then(function () {
+      // Something typed while the save was on its way is not in it: the form stays, to be saved again.
+      if (JSON.stringify(read()) !== JSON.stringify(now)) { was = now; sheet.busy(false); return; }
+      try { sessionStorage.setItem(KEY, '{{ c.id }}'); } catch (e) { /* blocked storage: saved all the same */ }
+      location.reload();
+    }).catch(function (e) { sheet.fail(e.message); sheet.busy(false); });
+  });
+
+  try {
+    if (sessionStorage.getItem(KEY) === '{{ c.id }}') {
+      const done = document.getElementById('charge-saved');
+      done.textContent = {{ t('charge_edit_saved')|tojson }};
+      setTimeout(function () { done.textContent = ''; }, 4000);
+    }
+    sessionStorage.removeItem(KEY);
+  } catch (e) { /* blocked storage */ }
+})();
+</script>

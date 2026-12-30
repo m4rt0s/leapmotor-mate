@@ -3,7 +3,8 @@
   <div style="background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px;max-width:280px">
     {% for opt in options %}
     <form hx-post="api/charges/{{ charge.id }}/locate/confirm"
-          hx-target="#loc-{{ charge.id }}" hx-swap="outerHTML" style="margin:0">
+          hx-target="#loc-{{ charge.id }}" hx-swap="outerHTML" style="margin:0"
+          data-station-choice="{{ opt.dist_m }} m{% if opt.info %} · {{ opt.info }}{% endif %}{% if opt.address %} · {{ opt.address }}{% endif %}">
       <input type="hidden" name="name" value="{{ opt.name }}">
       <input type="hidden" name="url" value="{{ opt.url or '' }}">
       <button type="submit"

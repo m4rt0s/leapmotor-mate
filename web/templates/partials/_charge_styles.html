@@ -1,0 +1,28 @@
+{# What the Charges page and a charge's own page look like, beyond Mate's shared classes. #}
+<style>
+  .charge-nav { display: inline-flex; align-items: center; min-height: 2.5rem; color: var(--muted); }
+  .charge-nav:hover { color: var(--text); }
+  .charge-step { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .625rem; color: var(--text); background: var(--surface); }
+  .charge-step:hover { background: var(--raised); }
+  .charge-button { display: inline-flex; flex: none; align-items: center; gap: .5rem; min-height: 2.5rem; padding: 0 1rem; border-radius: .625rem;
+                   background: var(--raised); color: var(--text); font-size: .875rem; font-weight: 500; cursor: pointer; }
+  .charge-button:hover { background: var(--hover); }
+  .charge-ask { padding: .25rem 0; color: var(--amber); font-weight: 500; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+  .charge-act { min-height: 2.5rem; cursor: pointer; }
+  .charge-act:not(.text-red-400) { color: var(--muted); }
+  .charge-act:hover { text-decoration: underline; text-underline-offset: .2em; }
+
+  /* Figures: the name over the number, two to a row on a phone and four where they fit. */
+  .charge-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 1rem; margin-top: 1.75rem; }
+  .charge-figures dt { font-size: .8125rem; color: var(--muted); }
+  .charge-figures dt::first-letter { text-transform: uppercase; }
+  .charge-figures dd { font-size: 1.125rem; font-weight: 600; color: var(--ink); line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .charge-figures small { font-size: .8125rem; font-weight: 400; color: var(--muted); }
+  .charge-figures .charge-basis { margin-top: .125rem; font-size: .75rem; font-weight: 400; color: var(--muted); }
+  /* The unit never drops to a line of its own: the number gives way instead. */
+  .charge-figures-main dd:not(.charge-basis) { font-size: clamp(1.5rem, 7vw, 2.25rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; white-space: nowrap; }
+  .charge-figures-main small { font-size: .875rem; letter-spacing: 0; }
+  @media (min-width: 900px) { .charge-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .charge-track { position: relative; height: .5rem; border-radius: 99px; overflow: hidden; background: var(--raised); }
+  .charge-track i { position: absolute; top: 0; bottom: 0; left: 0; }
+</style>

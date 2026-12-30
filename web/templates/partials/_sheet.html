@@ -1,0 +1,140 @@
+{# A form in a window of its own: centred on a computer, rising from the foot of a phone. One look and one behaviour for
+   every one of them. Include it once on a page, before the dialogs:
+
+     <dialog class="sheet" id="…" aria-labelledby="…"><form novalidate>
+       <header><h2 id="…">…</h2>{{ sheet close button }}</header> <div class="sheet-body">…</div>
+       <footer><p class="sheet-error" role="alert"></p> <button type="button" data-sheet-close> <button type="submit">
+     </form></dialog>
+
+   mateSheet(dialog) opens nothing by itself; it returns { open(focus), close(), fail(text, field), busy(on), dirty() }. Leaving
+   with something typed asks once, in the footer, before it is lost. #}
+<style>
+  .sheet { width: min(32rem, calc(100vw - 2rem)); max-height: min(46rem, calc(100dvh - 3rem)); margin: auto; padding: 0; overflow: hidden;
+           border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); color: var(--text); }
+  .sheet:focus { outline: none; }
+  .sheet::backdrop { background: rgb(0 0 0 / .55); }
+  .sheet [hidden] { display: none !important; }
+  .sheet form { display: flex; flex-direction: column; max-height: inherit; }
+  .sheet header { display: flex; align-items: center; justify-content: space-between; padding: .875rem .75rem .5rem 1.5rem; }
+  .sheet h2 { font-size: 1.125rem; font-weight: 600; color: var(--ink); }
+  .sheet-x { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .625rem; color: var(--muted); }
+  .sheet-x:hover { color: var(--text); background: var(--raised); }
+  .sheet-body { display: flex; flex-direction: column; gap: 1.375rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .5rem 1.5rem 1.5rem; }
+  .sheet-field { display: block; min-width: 0; border: 0; padding: 0; margin: 0; }
+  .sheet-field > :is(legend, label, .sheet-label) { display: block; margin-bottom: .5rem; font-size: .875rem; font-weight: 500; color: var(--text); }
+  .sheet-field > small { display: block; margin-top: .5rem; font-size: .8125rem; line-height: 1.45; color: var(--muted); }
+  .sheet-field :is(input:not([type="radio"], [type="checkbox"]), select, textarea) {
+    display: block; width: 100%; min-width: 0; min-height: 2.75rem; padding: .5rem .875rem; border: 1px solid var(--edge); border-radius: .625rem;
+    background: var(--page); color: var(--text); font-size: 1rem; font-variant-numeric: tabular-nums; }
+  .sheet-field textarea { min-height: 5.5rem; resize: vertical; }
+  .sheet-field ::placeholder { color: var(--faint); opacity: 1; }
+  .sheet-field [aria-invalid="true"] { border-color: var(--red) !important; }
+  .sheet-unit { position: relative; display: block; }
+  .sheet-unit input { padding-right: 3.25rem !important; }
+  .sheet-unit > span { position: absolute; right: .875rem; top: 50%; transform: translateY(-50%); font-size: .875rem; color: var(--muted); pointer-events: none; }
+  .sheet-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1.375rem 1rem; align-items: start; }
+  .sheet-picks { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .sheet-picks label { position: relative; cursor: pointer; }
+  .sheet-picks input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .sheet-picks span { display: flex; align-items: center; height: 2.75rem; padding: 0 .875rem; border: 1px solid var(--edge); border-radius: .625rem; font-size: .875rem; }
+  .sheet-picks label:hover span { background: var(--raised); }
+  .sheet-picks input:checked + span { border-color: var(--brand-ink); background: rgb(var(--brand-ink-rgb) / .16); font-weight: 600; }
+  .sheet-picks input:focus-visible + span { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+  .sheet-tick { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; font-size: .9375rem; cursor: pointer; }
+  .sheet-tick input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--brand); }
+  .sheet-link { min-height: 2.75rem; color: var(--brand-ink); font-size: .875rem; font-weight: 500; text-align: left; }
+  .sheet-link:disabled { opacity: .5; }
+  .sheet-found { font-size: .8125rem; color: var(--muted); }
+  .sheet-found button { display: block; width: 100%; padding: .625rem .875rem; border-top: 1px solid var(--line); color: var(--text); font-size: .875rem; text-align: left; }
+  .sheet-found button:hover { background: var(--raised); }
+  .sheet-found button small { display: block; color: var(--muted); }
+  .sheet footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem; padding: 1rem 1.5rem; border-top: 1px solid var(--line); }
+  .sheet footer p { flex: 1 1 100%; font-size: .875rem; }
+  .sheet footer p:empty { display: none; }
+  .sheet-error, .sheet-bad { color: var(--red); }
+  .sheet-bad { margin-top: .5rem; font-size: .875rem; }
+  .sheet footer button { min-height: 2.75rem; padding: 0 1.25rem; border-radius: .625rem; font-size: .9375rem; }
+  .sheet footer [data-sheet-close] { color: var(--muted); font-weight: 500; }
+  .sheet footer [data-sheet-close]:hover { color: var(--text); }
+  .sheet footer [type="submit"] { background: var(--brand); color: var(--on-brand); font-weight: 600; }
+  .sheet footer [type="submit"]:disabled { opacity: .6; }
+  @media (max-width: 639px) {
+    .sheet { width: 100%; max-width: none; max-height: calc(100dvh - 2.5rem); margin: auto 0 0; border-width: 1px 0 0; border-radius: 1rem 1rem 0 0; }
+    .sheet footer { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+    .sheet footer button { flex: 1; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sheet[open] { animation: sheet-in .22s cubic-bezier(.16, 1, .3, 1); }
+    @keyframes sheet-in { from { opacity: 0; transform: translateY(1rem); } }
+  }
+</style>
+<script>
+  window.mateSheet = function (dialog) {
+    var form = dialog.querySelector('form'), error = form.querySelector('.sheet-error'), leave = form.querySelector('footer [data-sheet-close]');
+    var submit = form.querySelector('[type="submit"]'), cancel = leave.textContent, was = '', asked = false;
+    function state() { return JSON.stringify(Array.from(new FormData(form), function (f) { return [f[0], f[1].name === undefined ? f[1] : f[1].name]; })); }
+    function dirty() { return state() !== was; }
+    function calm() { asked = false; error.textContent = ''; leave.textContent = cancel; }
+    function close() {
+      if (dirty() && !asked) { asked = true; error.textContent = {{ t('sheet_unsaved')|tojson }}; leave.textContent = {{ t('sheet_discard')|tojson }}; return; }
+      dialog.close();
+    }
+    // Each hint, and each refusal, is read out with its field.
+    function describe(input, id, on) {
+      var ids = (input.getAttribute('aria-describedby') || '').split(' ').filter(function (d) { return d && d !== id; });
+      if (on) ids.unshift(id);
+      if (ids.length) input.setAttribute('aria-describedby', ids.join(' ')); else input.removeAttribute('aria-describedby');
+    }
+    form.querySelectorAll('.sheet-field').forEach(function (f, i) {
+      var hint = f.querySelector(':scope > small'), input = f.querySelector('input, select, textarea');
+      if (hint && input) { hint.id = dialog.id + '-hint-' + i; describe(input, hint.id, true); }
+    });
+    function unmark(input) {
+      var bad = input && input.id && document.getElementById(input.id + '-bad');
+      if (!bad) return;
+      bad.remove(); input.removeAttribute('aria-invalid'); describe(input, input.id + '-bad', false);
+    }
+    function fail(text, input) {
+      calm();
+      if (!input) { error.textContent = text; return; }
+      unmark(input);
+      if (!input.id) input.id = dialog.id + '-' + input.name;
+      var bad = document.createElement('p');
+      bad.className = 'sheet-bad'; bad.id = input.id + '-bad'; bad.setAttribute('role', 'alert'); bad.textContent = text;
+      (input.closest('.sheet-unit') || input).after(bad);
+      input.setAttribute('aria-invalid', 'true'); describe(input, bad.id, true);
+      input.focus(); input.scrollIntoView({ block: 'center' });
+    }
+    form.addEventListener('input', function (e) { if (asked) calm(); unmark(e.target); });
+    form.querySelectorAll('[data-sheet-close]').forEach(function (b) { b.addEventListener('click', close); });
+    dialog.addEventListener('cancel', function (e) { if (e.target === dialog && dirty() && !asked) { e.preventDefault(); close(); } });
+    dialog.addEventListener('mousedown', function (e) { if (e.target === dialog && !dirty()) close(); });
+    dialog.addEventListener('close', function () {
+      document.documentElement.style.overflow = '';
+      form.querySelectorAll('[aria-invalid]').forEach(unmark);
+      form.reset(); calm();
+    });
+    return {
+      form: form, dirty: dirty, fail: fail, close: function () { dialog.close(); },
+      open: function (focus) {
+        dialog.showModal(); was = state(); calm();
+        document.documentElement.style.overflow = 'hidden';
+        (focus || dialog).focus();
+      },
+      busy: function (on) { submit.disabled = on; submit.setAttribute('aria-busy', on); }
+    };
+  };
+
+  // Posts a form's fields the way htmx does and gives back the answer as a document; what the route refuses (its status says so,
+  // or data-refused where it answers 200) comes back as an Error in its own words.
+  window.mateSend = function (url, fields) {
+    var body = fields instanceof FormData ? fields : new URLSearchParams(fields);
+    return fetch(url, { method: 'POST', body: body, signal: AbortSignal.timeout(60000) }).then(function (r) {
+      return r.text().then(function (text) {
+        var doc = new DOMParser().parseFromString(text, 'text/html'), refused = doc.querySelector('[data-refused]');
+        if (!r.ok || refused) throw new Error((refused || doc.body).textContent.trim() || {{ t('sheet_not_saved')|tojson }});
+        return doc;
+      });
+    }, function () { throw new Error({{ t('sheet_no_answer')|tojson }}); });
+  };
+</script>

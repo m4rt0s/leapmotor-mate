@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% import 'partials/_line_icons.html' as line %}
+{% from "partials/_place_name.html" import place_name with context %}
+{% import "partials/_soc.html" as soc %}
+{# A finished charge does not change by itself, and a reload would close the form being filled in. #}
+{% block autorefresh %}0{% endblock %}
+{% set c = charge %}
+{% block title %}{{ c.place or t('events_kind_charge') }} — LeapMotor Mate{% endblock %}
+
+{% block content %}
+{# One charge, as a trip has its page: the figures, how it went, where it was. Everything about it that can be corrected
+   is in one form (partials/charge_edit.html), behind one button. #}
+{% set e = charge_energy(c) %}
+{% set ct = charge_types.get(c.location_type) %}
+{% set billed = billed_kwh(c) or 0 %}
+{# Where the list was: the station it was narrowed to, and the page that had led to it. #}
+{% set list_q = ('&station=' ~ station|urlencode if station else '') ~ ('&back=' ~ list_back.href|urlencode if list_back else '') %}
+{% set back_q = '?back=' ~ back_link.href|urlencode if back_link else '?' ~ ('station=' ~ station|urlencode ~ '&' if station else '') ~ ('list_back=' ~ list_back.href|urlencode if list_back else '') if list_q else '' %}
+{% include "partials/_charge_styles.html" %}
+<div class="charge-page">
+
+  <nav class="flex items-center justify-between gap-4 mb-5 text-sm">
+    {% if back_link %}<a href="{{ back_link.href }}" class="charge-nav">{{ t(back_link.label) }}</a>
+    {% else %}<a href="charges?highlight={{ c.id }}{{ list_q }}" class="charge-nav">{{ t('back_charges') }}</a>{% endif %}
+    <span class="flex gap-2">
+      {% if prev_id %}<a href="charges/{{ prev_id }}{{ back_q }}" class="charge-step" title="{{ t('charge_prev') }}" aria-label="{{ t('charge_prev') }}">{{ line.icon('chevron', 'w-4 h-4 rotate-180') }}</a>{% endif %}
+      {% if next_id %}<a href="charges/{{ next_id }}{{ back_q }}" class="charge-step" title="{{ t('charge_next') }}" aria-label="{{ t('charge_next') }}">{{ line.icon('chevron', 'w-4 h-4') }}</a>{% endif %}
+    </span>
+  </nav>
+
+  <header class="flex items-start justify-between gap-4">
+    <h1 class="text-2xl font-bold text-white min-w-0 break-words">{{ c.place or t('events_kind_charge') }}</h1>
+    <button type="button" class="charge-button" data-charge-edit>{{ line.icon('pencil', 'w-4 h-4') }}{{ t('charge_edit') }}</button>
+  </header>
+  <p class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-slate-400">
+    {# #451: a date nobody can read is shown as stored, with no time cut out of it. #}
+    <span>{{ c.started_at|localdate }}{% if (c.started_at or '')[13:14] == ':' %}, {{ c.started_at[11:16] }}{% endif %}{% if c.ended_at and c.ended_at != c.started_at %} – {{ c.ended_at|end_time(c.started_at) }}{% endif %}</span>
+    {# The current first, then the type, once: a public AC or DC charge is named by its current alone. #}
+    <span>{{ 'DC' if charge_is_dc(c) else 'AC' }}</span>
+    {% if ct %}{% if ct.label not in ('AC', 'DC') %}<span>{{ ct.label }}</span>{% endif %}
+    {% elif c.cost_manual %}<span>{{ t('charge_manual') }}</span>
+    {% else %}<button type="button" class="charge-ask" data-charge-edit="type">{{ t('charge_confirm_q') }}</button>{% endif %}
+    {% if c.manual_entry %}<span title="{{ t('charge_edit_hint') }}" data-charge-typed>{{ t('charge_typed_in') }}</span>{% endif %}
+    {% if c.reconstructed %}<span class="text-amber-400" data-tip="{{ t('charge_reconstructed_hint') }}" tabindex="0">{{ t('charge_reconstructed') }}</span>{% endif %}
+    {% if c.is_merged %}<span>{{ c.merged_count }} {{ t('charge_merge_segments') }}</span>{% endif %}
+  </p>
+
+  <dl class="charge-figures charge-figures-main">
+    <div><dt>{{ t('energy') }}</dt><dd>+{{ e.headline_kwh|dec(1) }}<small> kWh</small></dd>
+      {# Which kWh these are: what the meter counted, what the pieces are billed on, or what reached the battery. #}
+      <dd class="charge-basis">
+        {%- if e.headline == 'wallbox' %}<span data-tip="{{ t('wallbox_billed_help') }}" tabindex="0">{{ t('wallbox_billed') }}</span>
+        {%- elif e.headline == 'delivered' %}<span data-tip="{{ t('cal_kwh_delivered_help') }}" tabindex="0">{{ t('cal_kwh_delivered') }}</span>
+        {%- else %}<span data-tip="{{ t('energy_in_battery_help') }}" tabindex="0">{{ t('energy_in_battery') }} (DC)</span>{% endif -%}
+      </dd></div>
+    <div><dt>{{ t('peak_power') }}</dt><dd>{% if c.max_power_kw %}{{ c.max_power_kw|dec(1) }}<small> kW</small>{% else %}—{% endif %}</dd>
+      {% if facts.avg_kw %}<dd class="charge-basis">{{ facts.avg_kw|dec(1) }} kW {{ t('charge_avg_power') }}</dd>{% endif %}</div>
+    <div><dt>{{ t('duration') }}</dt><dd>{{ fmt_dur(c.duration_min) }}</dd></div>
+    {# `is not none`: a charge that cost nothing says 0.00, one nobody has priced says —. #}
+    <div><dt>{{ t('cost') }}</dt><dd>{{ c.cost|money if c.cost is not none else '—' }}</dd>
+      {% if c.cost is none %}{% if ct %}<dd class="charge-basis"><a href="costs" class="underline">{{ t('charge_set_price') }}</a></dd>{% endif %}
+      {% else %}<dd class="charge-basis">
+        <span data-tip="{{ t('cost_basis_billed_help') if c.cost_manual else t('cost_basis_default_help') }}" tabindex="0">{{ t('charge_free') if c.is_free else t('cost_basis_billed') if c.cost_manual else t('cost_basis_default') }}</span>
+        {%- if billed > 0 %} <span class="whitespace-nowrap" data-tip="{{ t('rate_basis_help') }}" tabindex="0">{{ (c.cost / billed)|money }}/kWh</span>
+        {{ t('energy_in_battery') if billed_basis(c) == 'battery' else t('cal_kwh_delivered') }}{% endif %}</dd>{% endif %}</div>
+  </dl>
+
+  {% if c.start_soc is not none and c.end_soc is not none %}
+  <div class="mt-7" data-charge-soc>
+    <div class="charge-track"><i style="width:{{ c.start_soc }}%;background:var(--edge)"></i><i style="left:{{ c.start_soc }}%;width:{{ [c.end_soc - c.start_soc, 0]|max }}%;background:#22c55e"></i></div>
+    <div class="flex justify-between mt-1.5 text-xs text-slate-400" style="font-variant-numeric:tabular-nums"><span>0%</span><strong class="text-white">{{ c.start_soc|dec(1) }}% → {{ c.end_soc|dec(1) }}% {{ soc.change(c.start_soc, c.end_soc) }}</strong><span>100%</span></div>
+  </div>
+  {% endif %}
+
+  {% if c.note %}<p class="mt-7 whitespace-pre-line text-[15px] leading-relaxed" style="max-width:70ch" data-charge-note>{{ c.note }}</p>{% endif %}
+
+  {% set more %}
+    {% if facts.battery_temp %}{% set b0, b1 = facts.battery_temp[0]|temp(0), facts.battery_temp[1]|temp(0) %}<div><dt>{{ t('battery_temp') }}</dt><dd>{{ b0 if b0 == b1 else b0.rsplit(' ', 1)[0] ~ ' → ' ~ b1 }}</dd></div>{% endif %}
+    {% if facts.outside_temp %}<div><dt>{{ t('outside_temp_label') }}</dt><dd>{{ facts.outside_temp[0]|temp_range(facts.outside_temp[1], 1) }}</dd></div>{% endif %}
+    {% if e.headline != 'battery' %}<div><dt>{{ t('energy_in_battery') }} (DC)</dt><dd>{{ e.battery_kwh|dec(1) }}<small> kWh</small></dd>
+      {% if e.wallbox_eff is not none %}<dd class="charge-basis">{{ t('efficiency') }} {{ e.wallbox_eff|dec(0) }}%</dd>{% endif %}</div>{% endif %}
+    {% if e.gross_kwh %}<div><dt>{{ t('gross_kwh_short') }}</dt><dd>{{ e.gross_kwh|dec(2) }}<small> kWh</small></dd>
+      {% if e.gross_eff is not none %}<dd class="charge-basis">{{ t('efficiency') }} {{ e.gross_eff|dec(0) }}% ({{ t('gross_kwh_lost') }} {{ e.gross_lost_kwh|dec(1) }} kWh)</dd>{% endif %}</div>{% endif %}
+    {% if c.solar_kwh %}<div><dt>{{ t('solar_kwh_label') }}</dt><dd>{{ c.solar_kwh|dec(1) }}<small> kWh</small></dd>
+      <dd class="charge-basis">{{ [(c.ac_energy_kwh or 0) - c.solar_kwh, 0]|max|dec(1) }} kWh {{ t('solar_kwh_paid') }}</dd></div>{% endif %}
+    {% if c.km_since_prev %}<div><dt>{{ t('charge_since_prev') }}</dt><dd data-tip="{{ t('charge_km_since_prev_hint') }}" tabindex="0">{{ c.km_since_prev|dist(0) }}</dd></div>{% endif %}
+  {% endset %}
+  {% if more|trim %}<dl class="charge-figures">{{ more }}</dl>{% endif %}
+
+  {# How it went. A charge typed in was never recorded, so it has nothing to draw. #}
+  {% if not c.manual_entry %}
+  {% if by_soc %}
+  <section class="card mt-5" aria-labelledby="charge-by-soc-title">
+    <div class="flex justify-between gap-3 mb-3 text-sm"><h2 id="charge-by-soc-title" class="font-semibold text-white">{{ t('charge_by_soc') }}</h2><span id="charge-by-soc-read" class="whitespace-nowrap" style="font-variant-numeric:tabular-nums"></span></div>
+    <div id="charge-by-soc" style="min-height:236px"></div>
+  </section>
+  {% endif %}
+  <section class="card mt-5">
+    <h2 class="font-semibold text-white text-sm mb-3">{{ t('charge_profile') }}</h2>
+    <div id="pchart-{{ c.id }}" class="-mt-5">
+      {% with cid=c.id, facts=none, power=curve.power, times=curve.times, soc=curve.soc, battery_temp=curve.battery_temp,
+              outside_temp=curve.outside_temp, remaining_min=curve.remaining_min %}{% include "partials/charge_power_chart.html" %}{% endwith %}
+    </div>
+  </section>
+  {% if by_soc %}
+  <script src="{{ script('charge-by-soc.js') }}"></script>
+  <script>
+    mateChargeBySoc(document.getElementById('charge-by-soc'), {
+      points: {{ by_soc|tojson }},
+      label: {{ (t('charge_by_soc') ~ ': ' ~ by_soc[0][0]|dec(1) ~ '% → ' ~ by_soc[-1][0]|dec(1) ~ '%, ' ~ t('peak_power') ~ ' ' ~ (c.max_power_kw or 0)|dec(1) ~ ' kW')|tojson }},
+      decimalComma: {{ (lang != 'en')|tojson }},
+      over: document.getElementById('pchart-{{ c.id }}'),
+      onRead: function (text) { document.getElementById('charge-by-soc-read').textContent = text; }
+    });
+  </script>
+  {% endif %}
+  {% endif %}
+
+  {% if c.place or c.address or has_fix %}
+  <section class="card mt-5" data-charge-where>
+    <h2 class="font-semibold text-white text-sm">{{ t('charge_where') }}</h2>
+    <p class="mt-1 mb-3 text-sm text-slate-400">
+      {%- if c.place %}<span{% if c.place_osm %} data-address-osm{% endif %}>{{ place_name(c.place, c.place_charging) }}</span>{% endif %}
+      {%- if c.address and c.address != c.place %}<span{% if c.address_osm %} data-address-osm{% endif %}>, {{ c.address }}</span>{% endif %}
+      {%- if c.charging_place_name %} <span class="whitespace-nowrap">{{ c.charging_place_rate|dec(4) }} {{ currency.symbol }}/kWh</span>{% endif %}
+      {%- if c.location_url %} <a href="{{ c.location_url }}" target="_blank" rel="noopener noreferrer" class="underline">{{ t('nav_charger_view_source') }}</a>{% endif %}
+    </p>
+    {% if has_fix %}
+    <div id="charge-map" class="relative z-0 rounded-lg overflow-hidden h-60 sm:h-80"></div>
+    <link rel="stylesheet" href="static/vendor/leaflet/leaflet.css"/>
+    <script src="static/vendor/leaflet/leaflet.js"></script>
+    <script>
+      (function () {
+        const at = [{{ c.latitude }}, {{ c.longitude }}], map = L.map('charge-map', { scrollWheelZoom: false }).setView(at, 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+          // OSM blocks tiles with no Referer; send the page origin so they load in privacy-strict Firefox.
+          referrerPolicy: 'origin'
+        }).addTo(map);
+        L.marker(at, { alt: {{ (c.place or t('events_kind_charge'))|tojson }}, keyboard: false, icon: L.divIcon({ className: '', iconSize: [18, 18],
+          html: '<div style="width:18px;height:18px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5)"></div>' }) }).addTo(map);
+      })();
+    </script>
+    {% else %}
+    {% with address_credit = c.place_osm or c.address_osm %}{% include "partials/_address_credit.html" %}{% endwith %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <div class="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 mt-5 text-sm">
+    {# Join / split. The car reports the cable as gone the moment the current stops, so one plug-in can arrive as several
+       charges. It is an OFFER: the route checks every guard again, because a button is not a permission. #}
+    {% if c.can_merge_prev %}
+    <button type="button" class="charge-act" title="{{ t('charge_merge_help') }}"
+            hx-get="api/charges/merge-preview?a={{ c.id }}&b={{ c.prev_charge_id }}" hx-target="#charge-merge-modal-body" hx-swap="innerHTML"
+            onclick="document.getElementById('charge-merge-modal').style.display='flex'">{{ t('charge_merge_btn') }}</button>
+    {% endif %}
+    {% if c.is_merged %}
+    <button type="button" class="charge-act" hx-post="api/charges/unmerge?parent={{ c.id }}" hx-confirm="{{ t('charge_unmerge_confirm') }}" hx-swap="none">{{ t('charge_unmerge_btn') }}</button>
+    {% endif %}
+    <button type="button" class="charge-act text-red-400" hx-delete="api/charges/{{ c.id }}" hx-confirm="{{ t('charge_delete_confirm') }}">{{ t('charge_delete') }}</button>
+  </div>
+</div>
+
+{% include "partials/charge_merge_modal.html" %}
+{% include "partials/charge_edit.html" %}
+{% endblock %}

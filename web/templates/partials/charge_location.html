@@ -17,13 +17,13 @@
      name keeps it (and needs to be told so, or the unchanged line reads as a button that did
      nothing), one that never had a name simply still doesn't. #}
   {% if error %}
-  <span class="text-[11px] text-red-400">⚠️ {{ t('charger_locator_relocate_error') }}</span>
+  <span class="text-[11px] text-red-400" data-lookup-said>⚠️ {{ t('charger_locator_relocate_error') }}</span>
   {% elif not_found %}
-  <span class="text-[11px] text-amber-400">⚠️ {{ t('charger_locator_relocate_kept') if charge.location_name
+  <span class="text-[11px] text-amber-400" data-lookup-said>⚠️ {{ t('charger_locator_relocate_kept') if charge.location_name
                                                 else t('charger_locator_relocate_none') }}</span>
   {% elif ocm_error %}
   {# #301: an OCM id typed into ✏️ that could not be fetched. Nothing was written. #}
-  <span class="text-[11px] {{ 'text-red-400' if ocm_error == 'error' else 'text-amber-400' }}">⚠️ {{ t('charger_locator_ocm_' ~ ocm_error) }}</span>
+  <span class="text-[11px] {{ 'text-red-400' if ocm_error == 'error' else 'text-amber-400' }}" data-lookup-said>⚠️ {{ t('charger_locator_ocm_' ~ ocm_error) }}</span>
   {% endif %}
   {% with said_size='text-[11px]', said_style='flex-basis:100%;order:1' %}{% include "partials/_place_lookup_said.html" %}{% endwith %}
   {# The address of the point, looked up now (main.py charge_look_up_address), unless a charging place names it. #}

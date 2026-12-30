@@ -2799,8 +2799,8 @@ def set_charge_cost(charge_id: int, cost: Optional[float]) -> dict:
     stays whatever it truthfully is, and this is the only thing that changes.
 
     ⚠️ Opposite convention from `set_charge_gross_kwh`/`set_charge_solar_kwh` — on PURPOSE, do not
-    align them. Those two fields always open EMPTY, so a stray open-and-Enter must be a no-op; this
-    one opens PRE-FILLED with the current effective cost, so an empty submission is a deliberate
+    align them. For those two an empty submission must be a no-op; this
+    one shows the price that was typed and is sent only when changed, so an empty submission is a deliberate
     CLEAR — it means "go back to the computed default", not "leave whatever's there". `cost=None`
     on an ALREADY-TYPED charge is that clear, routed through `update_charge_type(...,
     cost_manual=False)`, which recomputes the normal price the same way a fresh badge confirm would.
@@ -8742,6 +8742,22 @@ def get_charges(limit: int = 50, since: str | None = None, until: str | None = N
         d["started_at"] = _local_iso(d.get("started_at"), _zone)
         d["ended_at"] = _local_iso(d.get("ended_at"), _zone)
     return out
+
+
+def get_charge_page(charge_id: int) -> Optional[dict]:
+    """One finished charge as its own page shows it, with the charges either side of it in time:
+    {charge, prev_id, next_id}, or None for a charge that is not on the list (another car's, one still running).
+    A piece of a joined charge opens the whole one, which is what the list shows."""
+    whole = get_charge(charge_id).get("merged_into_id") or charge_id
+    every = get_charges(limit=1_000_000)          # newest first
+    at = next((i for i, c in enumerate(every) if c["id"] == whole), None)
+    if at is None:
+        return None
+    # A charge typed in with a date that cannot be read (#451) comes back empty from the localisation: as stored, then.
+    charge = (_localized_charges([every[at]]) or [every[at]])[0]
+    charge_places([charge])
+    return {"charge": charge, "prev_id": every[at + 1]["id"] if at + 1 < len(every) else None,
+            "next_id": every[at - 1]["id"] if at else None}
 
 
 def preview_merge_charges(parent_id: int, child_id: int) -> Optional[dict]:

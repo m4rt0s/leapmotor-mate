@@ -1323,6 +1323,34 @@ def _curve_unit(kind: str, colour: str, top: float, height: float, w: int, pts: 
             f'font-weight="600" fill="{colour}" fill-opacity="0.8">{text}</text>')
 
 
+def _power_by_soc(curve: dict) -> list[list[float]]:
+    """How fast the battery took the charge at each level: [level %, mean kW], by tenths of a percent, a pause left out.
+    Empty for a charge that hardly moved the battery: a handful of points on one level is not a curve."""
+    levels: dict[float, list[float]] = {}
+    for soc, power in zip(curve.get("soc") or [], curve.get("power") or []):
+        if soc is not None and power:
+            levels.setdefault(round(soc, 1), []).append(power)
+    points = [[level, round(sum(kw) / len(kw), 2)] for level, kw in sorted(levels.items())]
+    return points if len(points) > 4 and points[-1][0] - points[0][0] >= 1 else []
+
+
+@app.get("/charges/{charge_id}", response_class=HTMLResponse)
+async def charge_detail(request: Request, charge_id: int, back: str = ""):
+    """One charge on a page of its own, as a trip has."""
+    found = db_reader.get_charge_page(charge_id)
+    if not found:
+        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/charges")
+    charge = found["charge"]
+    curve = db_reader.get_charge_power_curve(charge["id"])
+    wb_power = await run_in_threadpool(_wallbox_overlay, curve, db_reader.is_home_charge(charge["id"]))
+    return templates.TemplateResponse(request, "charge_detail.html", _ctx(
+        page="charges", charge=charge, prev_id=found["prev_id"], next_id=found["next_id"], back_link=_back_link(back),
+        facts=_charge_facts(curve), by_soc=_power_by_soc(curve), curve=curve, wb_power=wb_power,
+        has_fix=db_reader.has_gps_fix(charge.get("latitude"), charge.get("longitude")),
+        charge_types=db_reader.charge_types_localised(), charging_places=db_reader.charging_places_context()["charging_places"],
+        fmt_dur=_fmt_dur, currency=db_reader.get_currency()))
+
+
 @app.get("/charges/{charge_id}/curve.svg")
 async def charge_curve_svg(charge_id: int, w: int = Query(84, ge=60, le=240)):
     """The thumbnail beside a charge's row, `w` pixels wide (a computer's row asks for a wider one
@@ -4310,9 +4338,9 @@ async def set_charge_type(request: Request, charge_id: int):
 @app.post("/api/charges/{charge_id}/cost", response_class=HTMLResponse)
 async def set_charge_cost(request: Request, charge_id: int):
     """The pencil-cost field: the REAL total paid, independent of the charge's type — what the
-    'Manual' badge used to conflate. Unlike gross-kwh/solar-kwh below, the box opens PRE-FILLED
-    with the current effective cost, so a genuinely empty submission is a deliberate CLEAR (back to
-    the computed default), not "leave it alone". See `set_charge_cost`'s docstring in db_reader.
+    'Manual' badge used to conflate. Unlike gross-kwh/solar-kwh below, a genuinely empty
+    submission is a deliberate CLEAR (back to the computed default), not "leave it alone": the
+    charge's form shows a typed price in its box, and sends the box only when it was changed. See `set_charge_cost`'s docstring in db_reader.
 
     ⚠️ Empty and UNPARSEABLE are not the same thing, and must not collapse into it: typing "18,45€"
     (a stray currency symbol, a typo) is not a clear, and reading it as one silently deleted a price
