@@ -1,0 +1,61 @@
+{# Theme: what the pack holds today, and every charge that measured it. Fetched by battery.html. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set n, soh = health.sample_count, health.latest_soh_pct %}
+{% if not health.points %}
+<p class="rp-no">{{ 'Todavía no hay ninguna carga larga con la que medirla.' if es else 'No charge long enough to measure it yet.' }}</p>
+{% else %}
+<div class="ch-hero">
+  {% if n >= 3 and soh %}
+  {# above 100 is the estimate's own error, not a pack that grew #}
+  <strong>{{ [soh, 100]|min|round|int }}<small> %</small></strong>
+  <span>{{ health.latest_capacity_kwh|dec(1) }} kWh{% if soh > 100 %}{{ ' medidos, ' if es else ' measured, ' }}{{ health.nominal_kwh|dec(1) }}{{ ' cuando era nueva' if es else ' when new' }}{% else %}{{ ' de los ' if es else ' of the ' }}{{ health.nominal_kwh|dec(1) }}{{ ' que tenía nueva' if es else ' it held when new' }}{% endif %}</span>
+  <span>{% if soh >= 100 %}{{ 'Sin pérdida apreciable' if es else 'No noticeable loss' }}{% elif es %}{{ 'Con la última carga válida' if health.window_count == 1 else 'Con las últimas ' ~ health.window_count ~ ' cargas válidas' }}{% else %}From the last {{ health.window_count }} valid charge{{ '' if health.window_count == 1 else 's' }}{% endif %}</span>
+  {% elif n %}
+  <strong>{{ health.latest_capacity_kwh|dec(1) }}<small> kWh</small></strong>
+  <span>{{ 'Nueva' if es else 'When new' }}: {{ health.nominal_kwh|dec(1) }} kWh</span>
+  <span>{% if es %}Orientativo, con {{ 'una carga válida' if n == 1 else 'dos cargas válidas' }}. La salud sale con tres.{% else %}A rough figure from {{ n }} valid charge{{ '' if n == 1 else 's' }}. The health percentage shows from three.{% endif %}</span>
+  {% else %}
+  <strong>—</strong>
+  <span>{{ 'Nueva' if es else 'When new' }}: {{ health.nominal_kwh|dec(1) }} kWh</span>
+  <span>{{ 'Ninguna carga válida todavía. Cada punto dice por qué.' if es else 'No valid charge yet. Point at a dot to see why it does not count.' }}</span>
+  {% endif %}
+</div>
+<figure class="rp-days bh-dots">
+  <figcaption><h3>{{ 'Capacidad en cada carga (kWh)' if es else 'Capacity at each charge (kWh)' }}</h3><output aria-live="polite"></output></figcaption>
+  <div class="plot" tabindex="0" role="group" aria-label="{{ 'Capacidad en cada carga. Con las flechas pasas de una carga a otra.' if es else 'Capacity at each charge. Use the arrow keys to move between charges.' }}"></div>
+</figure>
+<p class="bh-key"><span><s></s>{{ 'Nueva' if es else 'When new' }}</span>{% if health.excluded_count %}<span><u class="off"></u>{{ 'No cuenta' if es else 'Not counted' }}</span>{% endif %}</p>
+<script>
+(function () {
+  const es = {{ 'true' if es else 'false' }}, pts = {{ health.points|tojson }}, fresh = {{ health.nominal_kwh }};
+  const box = document.querySelector('.bh-dots'), plot = box.querySelector('.plot');
+  const num = function (v, d) { return v.toLocaleString(es ? 'es-ES' : 'en', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+  const all = pts.map(function (p) { return p.capacity_kwh; }).concat(fresh);
+  const low = Math.floor((Math.min.apply(null, all) - 1) / 5) * 5, high = Math.ceil((Math.max.apply(null, all) + 1) / 5) * 5, mid = (low + high) / 2;
+  const up = function (v) { return (v - low) / (high - low) * 100; };
+  const when = pts.map(function (p) { return Date.parse(p.ts); }), first = when[0], span = when[when.length - 1] - first;
+  // by date, clear of both edges; a single charge stands in the middle
+  const across = when.map(function (w) { return span ? 3 + (w - first) / span * 94 : 50; });
+  plot.innerHTML = '<span class="y" style="bottom:100%">' + high + '</span><span class="y" style="bottom:50%">' + num(mid, mid % 1 ? 1 : 0) + '</span><span class="y" style="bottom:0">' + low + '</span>' +
+    '<div class="bars" aria-hidden="true"><s style="bottom:' + up(fresh) + '%"></s>' + pts.map(function (p, i) { return '<u class="' + (p.excluded ? 'off' : '') + '" style="left:' + across[i] + '%;bottom:' + up(p.capacity_kwh) + '%"></u>'; }).join('') +
+    (thDay(pts[0].ts) === thDay(pts[pts.length - 1].ts) ? '<em>' + thDay(pts[0].ts) + '</em>' : '<em style="left:0;transform:none">' + thDay(pts[0].ts) + '</em><em style="left:auto;right:0;transform:none">' + thDay(pts[pts.length - 1].ts) + '</em>') + '</div>';
+  const why = function (p) {
+    if (!p.excluded) return '';
+    if (p.exclude_reason === 'cold') return es ? 'no cuenta: batería a ' + num(p.temp_c, 0) + '\u00a0°C' : 'not counted: pack at ' + num(p.temp_c, 0) + '\u00a0°C';
+    if (p.exclude_reason === 'low_start') return es ? 'no cuenta: casi vacía' : 'not counted: nearly empty';
+    if (p.exclude_reason === 'soc_jump') return es ? 'no cuenta: salto del\u00a0%' : 'not counted: the % jumped';
+    return es ? 'no cuenta: coche encendido' : 'not counted: car on';
+  };
+  // at rest, the last charge that counts
+  const last = pts.map(function (p) { return !p.excluded; }).lastIndexOf(true);
+  thRead(box, {
+    marks: plot.querySelectorAll('u'),
+    near: function (x) { let best = 0; across.forEach(function (a, i) { if (Math.abs(a - x * 100) <= Math.abs(across[best] - x * 100)) best = i; }); return best; },
+    say: function (i) {
+      const p = pts[i >= 0 ? i : last >= 0 ? last : pts.length - 1];
+      return [(i < 0 ? (last < 0 ? (es ? 'Última: ' : 'Latest: ') : (es ? 'Última válida: ' : 'Latest valid: ')) : '') + thDay(p.ts), num(p.capacity_kwh, 1) + '\u00a0kWh', i < 0 || p.excluded || p.odometer_km == null ? '' : num({{ dist_val(1) }} * p.odometer_km, 0) + '\u00a0{{ dist_unit() }}', i < 0 ? '' : why(p)].filter(Boolean).join(', ');
+    }
+  });
+})();
+</script>
+{% endif %}

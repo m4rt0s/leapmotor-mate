@@ -1,0 +1,40 @@
+<section class="day" data-es="{{ 1 if es else 0 }}">
+  <header class="day-head">
+    <div><h2>{{ heading }}</h2>{% if full %}<p>{{ full }}</p>{% endif %}</div>
+    <nav>
+      {% if next %}<a class="day-today" href="events?day={{ today }}">{{ 'Hoy' if es else 'Today' }}</a>{% endif %}
+      <a href="events?day={{ prev }}" aria-label="{{ 'Día anterior' if es else 'Previous day' }}">‹</a>
+      <label class="day-pick" title="{{ 'Elegir día' if es else 'Pick a day' }}"><input type="date" aria-label="{{ 'Elegir día' if es else 'Pick a day' }}" value="{{ day }}" onclick="this.showPicker && this.showPicker()" onchange="if(this.value) location.href='events?day='+this.value"></label>
+      {% if next %}<a href="events?day={{ next }}" aria-label="{{ 'Día siguiente' if es else 'Next day' }}">›</a>{% else %}<span aria-hidden="true">›</span>{% endif %}
+    </nav>
+  </header>
+  {% if blocks %}
+  {% if figures %}<dl class="trip-stats">
+    {% for label, value, sub in figures %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd>{% if sub %}<small>{{ sub }}</small>{% endif %}</div>{% endfor %}
+  </dl>{% endif %}
+  <div class="day-bar">
+    <div class="day-track">
+      {% for b in blocks %}<i class="{{ b.kind }}" style="left:{{ b.left }}%;width:{{ b.width }}%" title="{{ b.time }} · {{ b.title }}"></i>{% endfor %}
+      {% if now is not none %}<b style="left:{{ now }}%"></b>{% endif %}
+    </div>
+    <div class="day-hours"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+    <div class="day-legend"><span class="trip">{{ 'Conduciendo' if es else 'Driving' }}</span><span class="charge">{{ 'Cargando' if es else 'Charging' }}</span><span class="parked">{{ 'Aparcado' if es else 'Parked' }}</span>{% if blocks|selectattr('kind', 'equalto', 'unknown')|list %}<span class="unknown">{{ 'Sin conexión' if es else 'No connection' }}</span>{% endif %}</div>
+  </div>
+  {% endif %}
+  <ol class="day-line">
+    {% for b in blocks %}
+    <li class="{{ b.kind }}">
+      <time>{{ b.time }}</time>
+      <span class="day-icon" aria-hidden="true"></span>
+      <div>
+        {% if b.href %}<a href="{{ b.href }}">{{ b.title }}</a>{% else %}<strong>{{ b.title }}</strong>{% endif %}
+        {% if b.sub %}<p>{{ b.sub }}</p>{% endif %}
+        {% if b.events %}<details><summary>{{ b.events|length }} {{ ('evento' if b.events|length == 1 else 'eventos') if es else ('event' if b.events|length == 1 else 'events') }}</summary>
+          <ul>{% for e in b.events %}<li><time>{{ e.time }}</time>{{ e.label }}</li>{% endfor %}</ul></details>{% endif %}
+      </div>
+    </li>
+    {% else %}
+    <li class="empty">{{ 'No hay datos de este día.' if es else 'Nothing recorded this day.' }}</li>
+    {% endfor %}
+  </ol>
+</section>

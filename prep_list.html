@@ -1,0 +1,31 @@
+{# Theme: the scheduled preparations, in the order of the day: when, what, and Edit. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% import 'partials/theme_prep_macros.html' as prep with context %}
+{% set dl = {0: t('dow_sun'), 1: t('dow_mon'), 2: t('dow_tue'), 3: t('dow_wed'), 4: t('dow_thu'), 5: t('dow_fri'), 6: t('dow_sat')} %}
+{% macro seat(v) %}{{ '' if not v or v|string == '0' else ('vent' if v|int >= 10 else 'heat') }}{% endmacro %}
+{% if unreadable %}
+<p class="pc-none">{{ 'No se han podido leer del coche.' if es else t('prep_unreadable') }} <button type="button" class="pc-again">{{ 'Reintentar' if es else 'Retry' }}</button></p>
+{% elif not entries %}
+<p class="pc-none">{{ 'Ninguna todavía. Añade una para encontrarlo listo a tu hora.' if es else t('prep_no_sched') }}</p>
+{% else %}
+<ul class="pc-list">
+{# by the clock: the date of one that repeats is only when it was last written #}
+{% set ns = namespace(rows=[]) %}{% for e in entries %}{% set ns.rows = ns.rows + [{'at': (e.start_time or '')[11:16], 'e': e}] %}{% endfor %}
+{% for e in ns.rows|sort(attribute='at')|map(attribute='e') %}
+  {% set dc = e.datacontent or {} %}{% set ac = dc.air_condition or {} %}{% set days = (e.days or [])|map('int')|sort|list %}
+  {% set mode = '' if not ac else 'cool' if ac.mode == 'cold' else 'heat' if ac.mode == 'hot' else 'vent' if ac.circle == 'out' else 'defrost' if ac.wshld|string == '2' else 'none' %}
+  {% set st = e.start_time or '' %}
+  <li{% if not e.enable %} class="off"{% endif %}>
+    <time>{{ st[11:16] or '--:--' }}</time>
+    <div><b>{% if not days %}{{ 'Una vez' if es else t('prep_once') }}{% if st|length >= 10 %}{{ ', el ' if es else ', ' }}{{ st[8:10]|int }}/{{ st[5:7]|int }}{% endif %}
+      {%- elif days|length == 7 %}{{ 'Todos los días' if es else 'Every day' }}
+      {%- elif days == [1,2,3,4,5] %}{{ 'De lunes a viernes' if es else 'Monday to Friday' }}
+      {%- elif days == [0,6] %}{{ 'Fines de semana' if es else 'Weekends' }}
+      {%- elif days|length == 1 and es %}Los {{ ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'][days[0]] }}
+      {%- else %}{% for d in [1,2,3,4,5,6,0] if d in days %}{{ dl[d] }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}{% if not e.enable %} ({{ t('sched_inactive')|lower }}){% endif %}</b>
+      <span>{{ prep.summary(es, mode, ac.temperature, seat((dc.seat_setting or {}).driver), seat((dc.seat_setting or {}).copilot), dc.steeringWheelHeatCtrl, dc.rearMirrorHeating, none, dc.syn_path, seat((dc.seat_setting or {}).left_rear) or seat((dc.seat_setting or {}).right_rear)) or '—' }}</span></div>
+    <button type="button" class="pc-edit" data-entry='{{ e|tojson }}' aria-label="{{ t('prep_edit') }} {{ st[11:16] }}">{{ t('prep_edit') }}</button>
+  </li>
+{% endfor %}
+</ul>
+{% endif %}

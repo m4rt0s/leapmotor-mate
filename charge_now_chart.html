@@ -1,0 +1,15 @@
+{# Theme: Charges, "Now": the readings few look at and the chart, inside the fold. Empty while no charge runs, and then the fold goes too. #}
+{% if live %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set now, facts = theme_charge_now(), live.facts %}
+<dl class="cn-more" data-live>
+  {% if now.volts %}<div><dt>{{ t('voltage') }}</dt><dd>{{ now.volts|dec(0) }} V</dd></div>{% endif %}
+  {% if now.amps %}<div><dt>{{ t('current_a') }}</dt><dd>{{ now.amps|abs|dec(1) }} A</dd></div>{% endif %}
+  {% if facts and facts.battery_temp %}<div><dt>{{ t('battery_temp') }}</dt><dd>{{ facts.battery_temp[1]|temp(0) }}</dd></div>{% endif %}
+  {% if facts and facts.outside_temp %}<div><dt>{{ t('outside_temp_label') }}</dt><dd>{{ facts.outside_temp[1]|temp(0) }}</dd></div>{% endif %}
+</dl>
+{% with cid=live.cid, wb_power=live.wb_power, power=live.power, soc=live.soc, times=live.times,
+        battery_temp=live.battery_temp, outside_temp=live.outside_temp, remaining_min=live.remaining_min, facts=none %}
+{% include "partials/charge_power_chart.html" %}
+{% endwith %}
+{% endif %}

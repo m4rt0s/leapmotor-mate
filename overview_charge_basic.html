@@ -1,0 +1,18 @@
+<div class="ov-charge">
+  {% if last.start_soc is not none and last.end_soc is not none %}
+  <div class="ov-soc" role="img" aria-label="{{ '%.0f'|format(last.start_soc) }} % → {{ '%.0f'|format(last.end_soc) }} %">
+    <i style="width:{{ last.start_soc }}%"></i><b style="left:{{ last.start_soc }}%;width:{{ [last.end_soc - last.start_soc, 0]|max }}%"></b>
+  </div>
+  {% endif %}
+  {% if before %}
+  <h3>{{ 'Cargas anteriores' if es else 'Earlier charges' }}</h3>
+  <ul>
+    {% for c in before %}
+    <li><a href="charges?highlight={{ c.id }}"><span>{{ c.when }}</span>
+      <span>{% if c.from is not none and c.to is not none %}{{ '%.0f'|format(c.from) }} → {{ '%.0f'|format(c.to) }} %{% endif %}</span>
+      <strong>+{{ c.kwh }} kWh</strong></a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p><span>{{ 'Este mes' if es else 'This month' }}, {{ count }} {{ ('carga' if count == 1 else 'cargas') if es else ('charge' if count == 1 else 'charges') }}</span><strong>{{ total }} kWh</strong></p>
+</div>

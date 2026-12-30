@@ -1,0 +1,390 @@
+{% extends "base.html" %}
+{# Theme: charging prices. One row per type of charge, saved as it changes; bands and places are rows that open a dialog.
+   Same routes and fields as Mate's own page. #}
+{% block autorefresh %}0{% endblock %}
+{% block title %}{{ t('costs_title') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% import 'partials/_icons.html' as ico %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set cur = currency.symbol %}
+{# two decimals at least, four at most #}
+{% macro num(v) %}{% if v is not none and v != '' %}{% set s = '%.4f'|format(v|float) %}{% set s = s[:-2] if s[-2:] == '00' else s[:-1] if s[-1] == '0' else s %}{{ s.replace('.', ',') if es else s }}{% endif %}{% endmacro %}
+{% macro x() %}<button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>{% endmacro %}
+{% set names = {'HOME': 'En casa', 'AC': 'Pública AC', 'FAST': 'Pública DC', 'HPC': 'Ultrarrápida', 'FREE': 'Pública gratis'} if es else {'HOME': 'Home', 'AC': 'Public AC', 'FAST': 'Public DC', 'HPC': 'Ultra-fast', 'FREE': 'Public, free'} %}
+{% set rows = [('HOME', 'price_home_kwh', 'Wallbox o enchufe' if es else t('home_desc'), '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'),
+  ('AC', 'price_ac_kwh', 'Hasta 22 kW' if es else t('ac_desc'), '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>'),
+  ('FAST', 'price_fast_kwh', 'Hasta 100 kW' if es else t('fast_desc'), '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'),
+  ('HPC', 'price_hpc_kwh', '150 kW o más' if es else t('hpc_desc'), '<path d="M9 3L3 13h5l-1 8 7-11H9zM17 3l-2 4h4l-5 9"/>')] %}
+
+<div class="mb-5"><h1 class="text-xl font-bold text-white">{{ t('costs_title') }}</h1>
+  <p class="text-sm text-slate-400 mt-1">{{ 'Lo que pagas por cada kWh. Vale para las cargas nuevas, las anteriores no cambian.' if es else t('costs_future_note') }}</p></div>
+
+<div id="cp">
+  <section class="card" aria-labelledby="cp-p">
+    <header><h2 id="cp-p">{{ 'Por tipo de carga' if es else t('cost_base_prices') }}</h2>
+      {% if wallbox_enabled and wb_active_profile_name %}<a href="settings#wallbox" title="{{ t('wb_profiles_title') }}">{{ 'Perfil' if es else 'Profile' }}: {{ wb_active_profile_name }}</a>{% endif %}
+      <span id="cp-said" role="status"></span></header>
+    {% for key, field, desc, icon in rows %}{% set mode = cost_modes[key] %}
+    <div class="cp-row" data-type="{{ key }}" data-mode="{{ mode }}">
+      <span class="pc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{{ icon|safe }}</svg></span>
+      <div class="cp-name"><b id="cp-{{ key }}">{{ names[key] }}</b><span>{{ desc }}</span></div>
+      <label class="cp-price"><input type="text" inputmode="decimal" autocomplete="off" name="{{ field }}" value="{{ num(settings.get(field, '')) }}" placeholder="—" aria-labelledby="cp-{{ key }}" aria-describedby="cp-bad-{{ key }}"><i>{{ cur }}/kWh</i></label>
+      <select class="cp-mode" name="cost_mode_{{ key }}" aria-label="{{ t('cost_mode') }}: {{ names[key] }}">
+        <option value="flat">{{ 'Precio fijo' if es else t('cost_mode_flat') }}</option><option value="tou"{% if mode == 'tou' %} selected{% endif %}>{{ 'Por franjas horarias' if es else t('cost_mode_tou') }}</option>
+        {% if key == 'HOME' %}<option value="solar_manual"{% if mode == 'solar_manual' %} selected{% endif %}>{{ 'Descontando mis placas' if es else t('cost_mode_solar_manual') }}</option>
+        <option value="dynamic"{% if mode == 'dynamic' %} selected{% endif %}>{{ 'Precio de Home Assistant' if es else t('cost_mode_dynamic') }}</option>
+        <option value="custom_kwh"{% if mode == 'custom_kwh' %} selected{% endif %}>{{ 'kWh de Home Assistant' if es else t('cost_mode_custom_kwh') }}</option>{% endif %}
+      </select>
+      <p class="cp-bad" id="cp-bad-{{ key }}" role="alert"></p>
+      <p class="cp-zero" hidden></p>
+      <div class="cp-more">
+        {% if key == 'HOME' %}<p data-for="solar_manual">{{ 'En cada carga apuntas los kWh que vinieron de tus placas y solo pagas el resto.' if es else t('cost_mode_solar_manual_desc') }}</p>
+        <p data-for="dynamic">{{ 'El precio lo da el sensor. El de arriba se usa solo si el sensor falla. Si no ves el tuyo en la lista, mira en Home Assistant que su unidad sea ' ~ cur ~ '/kWh.' if es else 'The sensor gives the price. The one above is only used if the sensor fails. If yours is not listed, check in Home Assistant that its unit is ' ~ cur ~ '/kWh.' }}</p>
+        <p data-for="custom_kwh">{{ 'El sensor dice cuántos kWh pagas al terminar la carga, y se multiplican por el precio de arriba. Si no responde, se cobra toda la energía medida.' if es else 'The sensor says how many kWh you pay for when the charge ends, times the price above. If it does not answer, all the measured energy is charged.' }}</p>
+        <div data-for="dynamic" data-load="api/costs/dynamic-entities?ctype=HOME"></div><div data-for="custom_kwh" data-load="api/costs/custom-kwh-entities?ctype=HOME"></div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section class="card" id="cp-bands" aria-labelledby="cp-b"{% if 'tou' not in cost_modes.values() %} hidden{% endif %}>
+    <header><h2 id="cp-b">{{ t('tou_bands_title') }}</h2><button type="button" class="pc-add">{{ 'Añadir' if es else 'Add' }}</button></header>
+    <ul class="pc-list"></ul>
+    <p class="pc-none">{{ 'Ninguna todavía. Añade, por ejemplo, tus horas valle.' if es else t('no_bands') }}</p>
+    <p class="cp-cross" role="status" hidden></p>
+    <p class="cp-off">{{ 'En las horas sin franja se usa el precio de arriba.' if es else 'Hours without a band use the price above.' }}</p>
+    <fieldset class="cp-how"><legend>{{ 'Si una carga pasa por varias franjas' if es else t('tou_method') }}</legend>
+      <span class="pc-seg">{% for v, name in [('split', 'Repartir' if es else t('tou_method_split')), ('start', 'La de inicio' if es else t('tou_method_start'))] %}<label><input type="radio" name="tou_method" value="{{ v }}"{% if (tou_method == 'start') == (v == 'start') %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</span>
+      <small data-how="split">{{ 'Cada kWh se paga al precio de su hora.' if es else t('tou_method_split_desc') }}</small><small data-how="start">{{ 'Toda la carga al precio de la hora en que empezó.' if es else t('tou_method_start_desc') }}</small></fieldset>
+    <p class="cp-bad" role="alert"></p>
+  </section>
+
+  <section class="card" id="charging-places" aria-labelledby="cp-l">
+    <header><h2 id="cp-l">{{ 'Sitios con su propio precio' if es else t('places_title') }}</h2><button type="button" class="pc-add">{{ 'Añadir' if es else 'Add' }}</button></header>
+    {% if charging_places %}
+    <ul class="pc-list">
+      {% for p in charging_places %}{% set spent = charging_place_totals|selectattr('name', 'equalto', p.name)|list %}
+      <li><div><b>{{ p.name }}</b><span>{{ names.get(p.charge_type or 'HOME', p.charge_type) }}{% if not p.enabled %}{{ ', solo a mano' if es else ', by hand only' }}{% endif %}{% for s in spent %}{% if s.cost is not none %}. {{ s.cost|money }} {{ 'en total' if es else 'in all' }}{% endif %}{% if s.unpriced %}, {{ s.unpriced }} {{ t('place_unpriced') }}{% endif %}{% endfor %}</span></div>
+        <strong>{% if p.charge_type == 'FREE' %}{{ 'Gratis' if es else 'Free' }}{% else %}{{ num(p.rate) }} <small>{{ cur }}/kWh</small>{% endif %}</strong>
+        <button type="button" class="pc-edit" data-place='{{ p|tojson }}' aria-label="{{ t('prep_edit') }} {{ p.name }}">{{ t('prep_edit') }}</button></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="pc-none">{{ 'Ninguno todavía. Sirve para la casa de la playa, el trabajo o un punto con otra tarifa: al cargar allí, Mate pone su precio solo.' if es else 'None yet. For a second home, work or any point with its own rate: Mate prices it when you charge there.' }}</p>{% endif %}
+    {% set known = charging_places|map(attribute='name')|list %}{% set gone = charging_place_totals|rejectattr('name', 'in', known)|list %}
+    {% if gone %}<p class="cp-gone">{{ 'De sitios eliminados o con otro nombre:' if es else 'From places deleted or renamed:' }} {% for g in gone %}{{ g.name }}, {{ g.cost|money if g.cost is not none else ('sin coste' if es else 'no cost') }}{{ '' if loop.last else '; ' }}{% endfor %}.</p>{% endif %}
+  </section>
+</div>
+
+<dialog id="cp-band" class="th-dialog" aria-labelledby="cp-band-h" tabindex="-1"><form method="dialog" novalidate>
+  <header><h2 id="cp-band-h"></h2>{{ x() }}</header>
+  <div class="body">
+    <div class="two"><label class="f"><span>{{ 'Desde' if es else 'From' }}</span><input type="time" name="start" required></label><label class="f"><span>{{ 'Hasta' if es else 'To' }}</span><input type="time" name="end" required></label></div>
+    <small class="cp-late">{{ 'Pasa de medianoche: cuenta el día en que empieza.' if es else 'Past midnight: the day it starts on counts.' }}</small>
+    <label class="pc-row"><span class="pc-lab">{{ 'Todo el día' if es else 'All day' }}</span><input class="pc-sw" type="checkbox" role="switch" name="allday"></label>
+    <fieldset><legend>{{ t('sched_days') }}</legend><div class="pc-days">{% for d in ['dow_mon','dow_tue','dow_wed','dow_thu','dow_fri','dow_sat','dow_sun'] %}<label><input type="checkbox" name="days" value="{{ loop.index0 }}"><span>{{ t(d) }}</span></label>{% endfor %}</div></fieldset>
+    <div class="two">{% for key, field, desc, icon in rows %}<label class="f" data-price="{{ key }}"><span>{{ names[key] }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="{{ key }}"><i>{{ cur }}/kWh</i></span></label>{% endfor %}</div>
+    <small class="cp-blank">{{ 'Si dejas un precio vacío, se usa el de su tipo de carga.' if es else 'Leave a price empty to use the one of its type of charge.' }}</small>
+  </div>
+  <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="del">{{ 'Eliminar' if es else 'Delete' }}</button><button type="button" class="no"></button><button type="submit" class="ok"></button></footer>
+</form></dialog>
+
+<dialog id="cp-place" class="th-dialog" aria-labelledby="cp-place-h" tabindex="-1"><form method="dialog" novalidate>
+  <header><h2 id="cp-place-h"></h2>{{ x() }}</header>
+  <div class="body">
+    <input type="hidden" name="id"><input type="hidden" name="vehicle_id" value="{{ charging_place_vehicle_id }}"><input type="hidden" name="latitude"><input type="hidden" name="longitude">
+    <label class="f"><span>{{ t('place_name') }}</span><input type="text" name="name" maxlength="80" autocomplete="off" required></label>
+    <label class="f" id="cp-rate"><span>{{ 'Precio' if es else 'Price' }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="rate" required><i>{{ cur }}/kWh</i></span></label>
+    <fieldset><legend>{{ 'Tipo de carga' if es else t('place_type') }}</legend><div class="pick">{% for key, info in charge_types.items() %}<label><input type="radio" name="charge_type" value="{{ key }}"{% if key == 'HOME' %} checked{% endif %}><span>{{ names.get(key, info.label) }}</span></label>{% endfor %}</div></fieldset>
+    <div class="f cp-where"><span id="cp-where-t">{{ 'Dónde está' if es else 'Where it is' }}</span>
+      <div class="cp-find"><input type="text" autocomplete="off" aria-label="{{ 'Calle y ciudad' if es else 'Street and city' }}" placeholder="{{ 'Calle y ciudad' if es else 'Street and city' }}"><button type="button">{{ 'Buscar' if es else 'Find' }}</button></div>
+      <p class="cp-found" role="status"></p>
+      <div id="cp-map" role="group" aria-labelledby="cp-where-t"></div>
+      <small class="cp-tap">{{ 'Toca el mapa para marcar el punto.' if es else 'Tap the map to mark the point.' }}</small>
+      <div class="cp-nomap" hidden><p>{{ 'El mapa no se puede cargar. Busca la calle' if es else 'The map cannot be loaded. Find the street' }}{% if status and status.latitude and status.longitude %}{{ ' o usa el sitio donde está el coche.' if es else ' or use where the car is.' }}{% else %}.{% endif %}</p>
+        {% if status and status.latitude and status.longitude %}<button type="button">{{ 'Donde está el coche' if es else 'Where the car is' }}</button>{% endif %}</div></div>
+    <label class="pc-row pc-temp"><span class="pc-lab">{{ 'Alcance' if es else 'Reach' }}</span><input type="range" name="radius_m" min="25" max="500" step="25" value="100"><output></output></label>
+    <label class="pc-row"><span class="pc-lab">{{ 'Aplicarlo solo al cargar allí' if es else 'Set it by itself when charging there' }}<small>{{ 'Funciona con cargas AC. Si lo apagas, lo eliges tú en cada carga.' if es else 'Works with AC charges. If it is off, you pick it on each charge.' }}</small></span><input class="pc-sw" type="checkbox" role="switch" name="enabled" value="on"></label>
+  </div>
+  <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="del">{{ 'Eliminar' if es else 'Delete' }}</button><button type="button" class="no"></button><button type="submit" class="ok"></button></footer>
+</form></dialog>
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, CUR = {{ cur|tojson }}, NAMES = {{ names|tojson }}, page = document.getElementById('cp');
+  var $ = function (s, r) { return (r || document).querySelector(s); }, all = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+  var NUMBER = es ? 'Escribe solo el número, por ejemplo 0,15.' : 'Type just the number, for example 0.15.';
+  function num(v) { v = v.trim(); return v === '' ? '' : /^(\d+([.,]\d*)?|[.,]\d+)$/.test(v) ? String(+v.replace(',', '.')) : null; }
+  function show(v) { return v === null || v === undefined || v === '' ? '' : (+v).toLocaleString(es ? 'es-ES' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false }); }
+  // a price typed in cents, as many bills give it
+  function cents(v) { return CUR === '€' && +v > 2 && +v <= 100; }
+  function ask(v) { return es ? '¿' + show(v) + ' € por kWh? Si son céntimos, escribe ' + show(v / 100) + '.' : show(v) + ' € per kWh? If those are cents, type ' + show(v / 100) + '.'; }
+  var MUCH = es ? 'El precio no puede pasar de 100.' : 'The price cannot be over 100.';
+  var TOP = CUR === '€' ? 100 : Infinity;
+  // in a dialog: '' or what is wrong with this price; an odd one asks once and saving again accepts it
+  function price(field, top) {
+    var v = num(field.value), say = v === null ? NUMBER : +v > top ? MUCH : cents(v) && field.dataset.sure !== v ? ask(v) + (es ? ' Si es correcto, guarda otra vez.' : ' If it is right, save again.') : '';
+    if (say && v !== null && +v <= top) field.dataset.sure = v;
+    return say && { text: say, field: field };
+  }
+  function post(path, body) {
+    return fetch(path, { method: 'POST', body: body, keepalive: true, signal: AbortSignal.timeout(20000) }).then(function (r) {
+      if (!r.ok) throw new Error(es ? 'No se ha podido guardar. Inténtalo otra vez.' : 'It could not be saved. Try again.');
+      return r;
+    });
+  }
+  function said(text) { $('#cp-said').textContent = text; clearTimeout(said.t); if (text && text.slice(-1) !== '…') said.t = setTimeout(said, 2500, ''); }
+
+  // ── the price and the way of pricing of each type: saved as they change
+  function modes() { var m = {}; all('.cp-row').forEach(function (r) { m[r.dataset.type] = r.dataset.mode; }); return m; }
+  function paint() {
+    all('.cp-row').forEach(function (r) {
+      all('[data-for]', r).forEach(function (n) {
+        n.hidden = n.dataset.for !== r.dataset.mode;
+        if (!n.hidden && n.dataset.load) { var url = n.dataset.load; delete n.dataset.load; htmx.ajax('GET', url, { target: n, swap: 'innerHTML' }); }
+      });
+    });
+    $('#cp-bands').hidden = Object.values(modes()).indexOf('tou') < 0;
+    drawBands();
+  }
+  all('.cp-row').forEach(function (r) {
+    var price = $('.cp-price input', r), mode = $('.cp-mode', r), bad = $('.cp-bad', r), was = price.value, sending = null;
+    function fail(text) { said(''); bad.textContent = text; }
+    function clear() { bad.textContent = ''; price.removeAttribute('aria-invalid'); }
+    function wrong(text) { price.setAttribute('aria-invalid', 'true'); fail(text); }
+    r.dataset.saved = num(was) || '';
+    function save(sure) {
+      var v = num(price.value), typed = price.value, b = new URLSearchParams();
+      if (v !== null && v === sending) return;
+      if (v === r.dataset.saved) { price.value = was; clear(); return; }
+      if (v === '') { price.value = was; clear(); return fail(es ? 'No se puede dejar vacío. Si una carga fue gratis, márcalo en la propia carga.' : 'It cannot be left empty. If a charge was free, mark it on the charge itself.'); }
+      if (v === null) return wrong(NUMBER);
+      if (+v > TOP) return wrong(MUCH);
+      if (cents(v) && sure !== true) {
+        wrong(ask(v) + ' ');
+        var yes = document.createElement('button');
+        yes.type = 'button'; yes.textContent = es ? 'Es correcto' : 'It is right'; yes.addEventListener('click', function () { save(true); });
+        bad.appendChild(yes); return;
+      }
+      clear(); b.set(price.name, v); sending = v; said(es ? 'Guardando…' : 'Saving…');
+      post('api/settings/prices', b).then(function () {
+        was = show(v); r.dataset.saved = v; if (price.value === typed) price.value = was;   // what was typed meanwhile stays
+        said(es ? 'Guardado' : 'Saved'); drawBands();
+      }).catch(function (e) { wrong(thWhy(e)); }).finally(function () { sending = null; });
+    }
+    price.addEventListener('focus', function () { price.select(); });
+    price.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); price.blur(); } if (e.key === 'Escape') { price.value = was; clear(); price.blur(); } });
+    price.addEventListener('input', clear);
+    price.addEventListener('blur', save);
+    mode.addEventListener('change', function () {
+      var old = r.dataset.mode, b = new URLSearchParams();
+      r.dataset.mode = mode.value; bad.textContent = ''; paint(); said(es ? 'Guardando…' : 'Saving…');
+      Object.entries(modes()).forEach(function (m) { b.set('cost_mode_' + m[0], m[1]); });
+      post('api/costs/mode', b).then(function () { said(es ? 'Guardado' : 'Saved'); }).catch(function (e) { r.dataset.mode = mode.value = old; paint(); fail(thWhy(e)); });
+    });
+  });
+
+  // the sensor lists are Mate's and save themselves: they say it where the rest of the page does
+  page.addEventListener('htmx:afterSwap', function (e) { all('select', e.target).forEach(function (s) { s.classList.add('cp-mode'); s.setAttribute('aria-label', es ? 'Sensor de Home Assistant' : 'Home Assistant sensor'); }); });
+  page.addEventListener('htmx:afterRequest', function (e) {
+    if (!e.detail.elt || !e.detail.elt.matches('.cp-more select')) return;
+    var bad = $('.cp-bad', e.detail.elt.closest('.cp-row')), ok = e.detail.successful;
+    bad.textContent = ok ? '' : es ? 'No se ha podido guardar el sensor. Elígelo otra vez.' : 'The sensor could not be saved. Pick it again.'; said(ok ? (es ? 'Guardado' : 'Saved') : '');
+  });
+
+  // ── time bands: Mate keeps them as one list, so each change sends it whole
+  var EVERY = [0, 1, 2, 3, 4, 5, 6], bands = ({{ tou_bands_json|safe }} || []).map(function (b) { return Object.assign({}, b, { days: b.days && b.days.length ? b.days : EVERY }); }), bd = $('#cp-band'), bf = $('form', bd), at = -1;
+  var DOW = all('.pc-days span', bd).map(function (s) { return s.textContent; });
+  function days(d) {
+    var k = d.join();
+    return d.length === 7 ? (es ? 'Todos los días' : 'Every day') : k === '0,1,2,3,4' ? (es ? 'De lunes a viernes' : 'Monday to Friday') : k === '5,6' ? (es ? 'Fines de semana' : 'Weekends') : d.map(function (i) { return DOW[i]; }).join(', ');
+  }
+  function how() { return $('[name="tou_method"]:checked', page).value; }
+  function sendBands(next) { return post('api/costs/tou', new URLSearchParams({ tou_method: how(), bands_json: JSON.stringify(next) })).then(function () { bands = next; drawBands(); }); }
+  // the minutes of the week a band covers, as Mate counts them: past midnight it still belongs to the day it starts on
+  function week(b) {
+    var m = function (h) { h = h.split(':'); return h[0] * 60 + +h[1]; }, s = b.start === b.end ? 0 : m(b.start), n = b.start === b.end ? 1440 : (m(b.end) - s + 1440) % 1440, out = new Set();
+    b.days.forEach(function (d) { for (var i = 0; i < n; i++) out.add((d * 1440 + s + i) % 10080); });
+    return out;
+  }
+  function has(b, t) { var p = (b.prices || {})[t]; return p !== null && p !== undefined; }
+  function byBand() { var m = modes(); return Object.keys(m).filter(function (t) { return m[t] === 'tou'; }); }
+  // Mate takes the first band that covers the hour, so two that overlap for the same type would give a price nobody chose
+  function clash(b, others) {
+    var w = week(b), types = byBand();
+    return others.find(function (o) { return types.some(function (t) { return has(b, t) && has(o, t); }) && Array.from(week(o)).some(function (i) { return w.has(i); }); });
+  }
+  function hours(b) { return b.start === b.end ? (es ? 'Todo el día' : 'All day') : b.start + (es ? ' a ' : ' to ') + b.end; }
+  function name(b) { return hours(b) + ' (' + days(b.days).toLowerCase() + ')'; }
+  // types whose hours without a band would be charged at 0
+  function gaps() {
+    return byBand().filter(function (t) {
+      var all = new Set();
+      bands.forEach(function (b) { if (has(b, t)) week(b).forEach(function (i) { all.add(i); }); });
+      return all.size < 10080;
+    });
+  }
+  function uncovered() { return gaps().filter(function (t) { return bands.some(function (b) { return has(b, t); }) && !(+$('.cp-row[data-type="' + t + '"]').dataset.saved > 0); }); }
+  // 0 is not «free» for Mate: without a band that prices the type, those charges get no cost at all
+  function zero() {
+    all('.cp-row').forEach(function (r) {
+      var t = r.dataset.type, m = r.dataset.mode, p = r.dataset.saved, n = $('.cp-zero', r);
+      n.hidden = +p > 0 || (m === 'tou' && bands.some(function (b) { return has(b, t); })) || (p === '' && m !== 'dynamic');
+      n.textContent = n.hidden ? '' : m === 'dynamic' ? (es ? 'Sin un precio arriba, las cargas que el sensor no pueda calcular se quedan sin coste.' : 'Without a price above, charges the sensor cannot price get no cost.')
+        : es ? 'Con 0, estas cargas se quedan sin coste. Si una fue gratis, márcalo en la propia carga.' : 'With 0, these charges get no cost. If one was free, mark it on the charge itself.';
+    });
+  }
+  // two that overlap can only come from Mate's own page, or from a type that has just gone to bands
+  function crossed() {
+    var hit = null;
+    bands.some(function (b, i) { var c = clash(b, bands.slice(0, i)); hit = c && [c, b]; return hit; });
+    return hit;
+  }
+  function drawBands() {
+    zero();
+    var two = crossed(), cross = $('.cp-cross');
+    cross.hidden = !two;
+    cross.textContent = !two ? '' : es ? 'Se pisan ' + name(two[0]) + ' y ' + name(two[1]) + ': donde coinciden vale la de ' + hours(two[0]) + '. Cambia una de las dos.' : name(two[0]) + ' and ' + name(two[1]) + ' overlap: where both apply, ' + hours(two[0]) + ' counts. Change one of them.';
+    var ul = $('#cp-bands .pc-list'), off = $('.cp-off'), bare = uncovered();
+    off.dataset.text = off.dataset.text || off.textContent;
+    off.classList.toggle('warn', bare.length > 0);
+    off.textContent = !bare.length ? off.dataset.text : es ? 'Falta el precio de ' + bare.map(function (t) { return NAMES[t]; }).join(', ') + ': las horas sin franja contarían como 0 €.' : 'No price for ' + bare.map(function (t) { return NAMES[t]; }).join(', ') + ': hours without a band would count as 0.';
+    var order = bands.map(function (b, i) { return i; }).sort(function (p, q) { return bands[p].start < bands[q].start ? -1 : bands[p].start > bands[q].start ? 1 : p - q; });
+    ul.replaceChildren.apply(ul, order.map(function (i) {
+      var b = bands[i], li = document.createElement('li');
+      li.innerHTML = '<div><b></b><span></span></div><button type="button" class="pc-edit"></button>';
+      $('b', li).textContent = hours(b);
+      var p = b.prices || {}, set = byBand().filter(function (t) { return has(b, t); });
+      $('span', li).textContent = days(b.days) + '. ' + (set.length ? set.map(function (t) { return NAMES[t] + ' ' + show(p[t]) + '\u00a0' + CUR + '/kWh'; }).join(', ') : es ? 'No se usa ahora' : 'Not in use now');
+      $('button', li).textContent = {{ t('prep_edit')|tojson }}; $('button', li).setAttribute('aria-label', {{ t('prep_edit')|tojson }} + ' ' + hours(b)); $('button', li).dataset.band = i;
+      return li;
+    }));
+    $('#cp-bands .pc-none').hidden = bands.length > 0; $('.cp-how').hidden = !bands.length; off.hidden = !bands.length || !gaps().length;
+    all('[data-how]').forEach(function (n) { n.hidden = n.dataset.how !== how(); });
+  }
+  function read(f) {
+    var x = f.elements, day = x.allday.checked, b = { start: day ? '00:00' : x.start.value, end: day ? '00:00' : x.end.value, days: all('[name="days"]:checked', f).map(function (c) { return +c.value; }), prices: {} };
+    Object.keys(modes()).forEach(function (t) { var v = num(x[t].value); b.prices[t] = v === '' || v === null ? null : +v; });
+    return b;
+  }
+  function times() { var x = bf.elements, day = x.allday.checked; $('.two', bf).hidden = day; $('.cp-late', bf).hidden = day || !x.start.value || !x.end.value || x.end.value >= x.start.value || x.end.value === '00:00'; }
+  bf.addEventListener('input', times);
+  var openBand = thDialog(bd, {
+    check: function (f) {
+      var x = f.elements, day = x.allday.checked, types = byBand(), bad = '';
+      if (!day) {
+        if (!x.start.value || !x.end.value) return { text: es ? 'Falta la hora.' : 'The time is missing.', field: x.start.value ? x.end : x.start };
+        if (x.start.value === x.end.value) return { text: es ? 'Es la misma hora que Desde.' : 'It is the same time as From.', field: x.end };
+      }
+      if (!all('[name="days"]:checked', f).length) return { text: es ? 'Elige al menos un día.' : 'Pick at least one day.', field: x.days[0] };
+      types.some(function (t) { bad = price(x[t], TOP); return bad; });
+      if (bad) return bad;
+      if (types.every(function (t) { return !x[t].value.trim(); })) return { text: es ? 'Pon el precio de esta franja.' : 'Type the price of this band.', field: x[types[0]] };
+      var c = clash(read(f), bands.filter(function (b, i) { return i !== at; }));
+      if (!c) return '';
+      return { text: es ? 'Se pisa con otra franja: ' + name(c) + '.' : 'It overlaps another band: ' + name(c) + '.', field: day ? x.days[0] : x.start };
+    },
+    save: function (f) { var next = bands.slice(); if (at < 0) { at = next.length; next.push(read(f)); } else next[at] = read(f); return sendBands(next); },
+    back: function () { return $('[data-band="' + at + '"]') || $('#cp-bands .pc-add'); },
+    remove: function () { return sendBands(bands.filter(function (b, i) { return i !== at; })).then(function () { at = -1; }); }, removeAsk: es ? '¿Eliminar esta franja?' : 'Delete this band?', removed: es ? 'Franja eliminada' : 'Band deleted'
+  });
+  function editBand(i) {
+    var b = i < 0 ? { start: '00:00', end: '08:00', days: [0, 1, 2, 3, 4], prices: {} } : bands[i], m = modes();
+    at = i; bf.reset();
+    bf.elements.allday.checked = b.start === b.end; bf.elements.start.value = b.start; bf.elements.end.value = b.start === b.end ? '08:00' : b.end;
+    all('[name="days"]', bf).forEach(function (c) { c.checked = b.days.indexOf(+c.value) >= 0; });
+    Object.keys(m).forEach(function (t) { bf.elements[t].value = show((b.prices || {})[t]); delete bf.elements[t].dataset.sure; $('[data-price="' + t + '"]', bf).hidden = m[t] !== 'tou'; });
+    $('#cp-band-h').textContent = i < 0 ? (es ? 'Nueva franja' : 'New band') : (es ? 'Editar franja' : 'Edit band'); $('.del', bd).hidden = i < 0;
+    $('.cp-blank', bf).hidden = byBand().length < 2; times(); openBand();
+  }
+  $('.cp-how').addEventListener('change', function (e) {
+    var bad = $('#cp-bands .cp-bad'); bad.textContent = '';
+    sendBands(bands).then(function () { thSay(es ? 'Cambios guardados' : 'Changes saved'); }).catch(function (x) { all('[name="tou_method"]', page).forEach(function (r) { r.checked = r !== e.target; }); drawBands(); bad.textContent = thWhy(x); });
+  });
+
+  // ── places: the point is marked on the map, its reach drawn around it
+  var pd = $('#cp-place'), pf = $('form', pd), map, CAR = {{ [status.latitude, status.longitude]|tojson if status and status.latitude and status.longitude else 'null' }};
+  function reach() { var r = pf.elements.radius_m; r.style.setProperty('--at', (r.value - r.min) / (r.max - r.min) * 100 + '%'); r.nextElementSibling.textContent = r.value + ' m'; if (map) map.reach(+r.value); }
+  function mark(p, zoom) {
+    pf.elements.latitude.value = p ? (+p[0]).toFixed(6) : ''; pf.elements.longitude.value = p ? (+p[1]).toFixed(6) : '';
+    if (map) map.mark(p, +pf.elements.radius_m.value, zoom);
+  }
+  function free() { return pf.elements.charge_type.value === 'FREE'; }
+  function kind() { $('#cp-rate').hidden = free(); }
+  // Mate sets a place by itself only if the car is inside one and no more, so two that cross cancel each other
+  function crosses(x) {
+    if (!x.enabled.checked) return null;
+    return all('#charging-places [data-place]').map(function (b) { return JSON.parse(b.dataset.place); }).find(function (p) {
+      var k = Math.PI / 180, dy = (p.latitude - x.latitude.value) * 111320, dx = (p.longitude - x.longitude.value) * 111320 * Math.cos(p.latitude * k);
+      return p.enabled && String(p.id) !== x.id.value && Math.hypot(dx, dy) < p.radius_m + +x.radius_m.value;
+    });
+  }
+  var kept = '', sure = '';
+  var openPlace = thDialog(pd, {
+    check: function (f) {
+      var x = f.elements;
+      if (!x.name.value.trim()) return { text: es ? 'Ponle un nombre.' : 'Give it a name.', field: x.name };
+      if (!free() && !x.rate.value.trim()) return { text: es ? 'Falta el precio.' : 'The price is missing.', field: x.rate };
+      var bad = free() ? '' : price(x.rate, 100);
+      if (bad) return bad;
+      if (!x.latitude.value) return { text: $('.cp-nomap').hidden ? (es ? 'Marca el punto en el mapa o busca la calle.' : 'Mark the point on the map or find the street.') : es ? 'Falta decir dónde está.' : 'Where it is is missing.', field: q };
+      var c = crosses(x), key = [x.latitude.value, x.longitude.value, x.radius_m.value].join();
+      if (!c || sure === key) return '';
+      sure = key;
+      return es ? 'Se cruza con «' + c.name + '»: donde coinciden, Mate no pondría ninguno de los dos precios. Baja el alcance o guarda otra vez.' : 'It crosses “' + c.name + '”: where both reach, Mate would set neither price. Lower the reach or save again.';
+    },
+    // the redirect is not followed: once Mate answers with it the place is saved, and only reading it again can fail
+    save: function (f) {
+      var b = new URLSearchParams(new FormData(f)); b.set('rate', free() ? '0' : num(f.elements.rate.value)); kept = f.elements.name.value.trim();
+      return fetch('api/settings/charging-places', { method: 'POST', body: b, redirect: 'manual', signal: AbortSignal.timeout(20000) }).then(function (r) {
+        if (r.type === 'opaqueredirect') return again();
+        return r.text().then(function (text) { throw new Error(r.status === 400 && text ? text : es ? 'No se ha podido guardar. Inténtalo otra vez.' : 'It could not be saved. Try again.'); });
+      });
+    },
+    back: function () { return all('#charging-places [data-place]').find(function (b) { return JSON.parse(b.dataset.place).name === kept; }) || $('#charging-places .pc-add'); },
+    remove: function (f) { kept = ''; return post('api/settings/charging-places/delete', new URLSearchParams({ id: f.elements.id.value, vehicle_id: f.elements.vehicle_id.value })).then(again); },
+    removeAsk: es ? '¿Eliminar este sitio? Las cargas que ya tienes conservan su precio.' : 'Delete this place? The charges you already have keep their price.', removed: es ? 'Sitio eliminado' : 'Place deleted'
+  });
+  function fresh() { return fetch('costs').then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function (h) { var n = new DOMParser().parseFromString(h, 'text/html').getElementById('charging-places'); $('#charging-places').replaceChildren.apply($('#charging-places'), [].slice.call(n.childNodes)); }); }
+  function again() { return fresh().catch(function () { location.reload(); }); }
+  function editPlace(p) {
+    pf.reset(); $('.cp-found').textContent = '';
+    pf.elements.id.value = p ? p.id : ''; pf.elements.name.value = p ? p.name : ''; pf.elements.rate.value = p ? show(p.rate) : '';
+    pf.elements.charge_type.value = p && p.charge_type || 'HOME'; pf.elements.radius_m.value = p ? p.radius_m : 100; pf.elements.enabled.checked = p ? !!p.enabled : true;
+    pf.elements.latitude.value = p ? p.latitude : ''; pf.elements.longitude.value = p ? p.longitude : '';
+    $('#cp-place-h').textContent = p ? (es ? 'Editar sitio' : 'Edit place') : (es ? 'Nuevo sitio' : 'New place');
+    var at = p ? [p.latitude, p.longitude] : null;
+    delete pf.elements.rate.dataset.sure; sure = ''; kind(); $('.del', pd).hidden = !p;
+    if (at) mark(at); reach(); openPlace();
+    if (!map) map = thPick($('#cp-map'), at || CAR || [40, -4], at || CAR ? 15 : 5, es, function (p) { mark(p); $('.cp-found').textContent = ''; pf.dispatchEvent(new Event('input')); });
+    map.show(at || CAR || [40, -4], at || CAR ? 15 : 5); map.mark(at, +pf.elements.radius_m.value);
+  }
+  pf.elements.radius_m.addEventListener('input', reach);
+  pf.addEventListener('change', kind);
+  // thPick says when its background cannot be loaded, and when it comes back
+  $('#cp-map').addEventListener('th-map', function (e) { var off = !e.detail; $('#cp-map').hidden = $('.cp-tap').hidden = off; $('.cp-nomap').hidden = !off; if (!off) map.redraw(); });
+  if ($('.cp-nomap button')) $('.cp-nomap button').addEventListener('click', function () { mark(CAR); $('.cp-found').textContent = es ? 'Marcado donde está el coche.' : 'Marked where the car is.'; pf.dispatchEvent(new Event('input')); });
+  var q = $('.cp-find input'), go = $('.cp-find button');
+  function find() {
+    var out = $('.cp-found');
+    if (!q.value.trim()) return q.focus();
+    go.disabled = true; out.textContent = es ? 'Buscando…' : 'Searching…';
+    fetch('api/nav/geocode?' + new URLSearchParams({ address: q.value.trim(), city: '' }), { signal: AbortSignal.timeout(20000) }).then(function (r) {
+      if (r.status === 404) throw new Error(es ? 'No encuentro esa dirección. Prueba a añadir la ciudad.' : 'Address not found. Try adding the city.');
+      if (!r.ok) throw new Error(es ? 'La búsqueda no funciona ahora.' + ($('.cp-nomap').hidden ? ' Márcalo en el mapa.' : CAR ? ' Usa el sitio donde está el coche.' : '') : 'Search is not working now.' + ($('.cp-nomap').hidden ? ' Mark it on the map.' : CAR ? ' Use where the car is.' : ''));
+      return r.json();
+    }).then(function (p) { var a = Array.isArray(p) ? p[0] : p; mark([a.lat !== undefined ? a.lat : a.latitude, a.lon !== undefined ? a.lon : a.longitude], 16); out.textContent = a.label ? (es ? 'Marcado: ' : 'Marked: ') + a.label : es ? 'Marcado.' : 'Marked.'; pf.dispatchEvent(new Event('input')); }).catch(function (e) { out.textContent = thWhy(e); }).finally(function () { go.disabled = false; });
+  }
+  go.addEventListener('click', find); q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); find(); } });
+
+  page.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.place) editPlace(JSON.parse(b.dataset.place));
+    else if (b.dataset.band) editBand(+b.dataset.band);
+    else if (b.classList.contains('pc-add')) { if (b.closest('#cp-bands')) editBand(-1); else editPlace(null); }
+  });
+  paint();
+});
+</script>
+{% endblock %}

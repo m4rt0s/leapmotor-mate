@@ -1,0 +1,12 @@
+{# Theme: Wallbox, the current limit (partials/wallbox_control.html). It goes to the wallbox when the handle is let go.
+   The answer to that comes through this same template: only data-ok is read from it, so the handle keeps its focus. #}
+{% if applied is defined and applied is not none %}<i data-ok="{{ 1 if applied else 0 }}" hidden></i>{% endif %}
+{% if cfg %}
+{% set es = t('charges_title') == 'Cargas' %}
+<form class="wb-ctl" data-known="{{ cfg.value if cfg.value is not none else '' }}" data-unit="{{ cfg.unit }}"
+      hx-post="api/wallbox/max-current" hx-trigger="wb-send" hx-swap="none">
+  <div><label for="wb-mc">{{ 'Corriente máxima' if es else 'Maximum current' }}</label><output for="wb-mc">{% if cfg.value is not none %}{{ cfg.value|nice }} {{ cfg.unit }}{% else %}{{ 'sin datos' if es else 'unknown' }}{% endif %}</output></div>
+  <input id="wb-mc" type="range" name="max_current" min="{{ cfg.min }}" max="{{ cfg.max }}" step="{{ cfg.step }}" value="{{ cfg.value if cfg.value is not none else cfg.min }}" autocomplete="off" aria-describedby="wb-why">
+  <p id="wb-why"><span>{{ 'De' if es else 'From' }} {{ cfg.min|nice }} {{ 'a' if es else 'to' }} {{ cfg.max|nice }} {{ cfg.unit }}. {{ 'Una automatización de Home Assistant puede cambiarla.' if es else 'A Home Assistant automation can change it.' }}</span><span class="wb-said" role="status"></span></p>
+</form>
+{% endif %}

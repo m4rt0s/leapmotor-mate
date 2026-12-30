@@ -1,0 +1,67 @@
+{# Theme: Overview, beside the car (partials/status_card.html, reloaded every 30 s). Battery and range, the limit on its
+   bar, what the car reads now and its tyres. Whatever is normal or idle is not said. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% if status %}
+{% set soc = status.soc or 0 %}
+{% set ests = range_estimates(status.range_km, soc) %}
+{% set absent = absent_temps() %}
+{% set drv = is_driving(status) %}
+<span id="ov-ago" hidden data-late="{{ '1' if status.data_age else '' }}">{{ ago(status.data_age_s if status.data_age_s is not none else status.last_seen_s) }}</span>
+
+<div class="ov-pair">
+  <div><h2>{{ t('battery') }}</h2><strong>{{ soc|dec(1) }}<small> %</small></strong></div>
+  <div><h2>{{ t('range') }}</h2><strong>{{ dist_val(status.range_km)|int }}<small> {{ dist_unit() }}</small></strong></div>
+</div>
+{% if ests %}
+<p class="ov-est">
+  {% if ests.show_both %}<span id="cl-est" data-full="{{ dist_val(ests.full_est.km) }}">{{ 'Al' if es else 'At' }} {{ ests.limit_est.pct|int }} %: <span>{{ dist_val(ests.limit_est.km)|int }}</span> {{ dist_unit() }}</span>{% endif %}
+  <span>{{ 'Al' if es else 'At' }} 100 %: {{ dist_val(ests.full_est.km)|int }} {{ dist_unit() }}</span>
+</p>
+{% endif %}
+<div class="cl-src"><div class="soc-bar{% if status.charging %} filling{% endif %}" style="width:{{ soc }}%; background:{{ soc_color(soc) }}"></div></div>
+{% set page_bar = true %}{% include "partials/theme_charge_limit.html" %}
+
+{% if is_reev and status.get('fuel_level_pct') is not none %}
+<div class="ov-pair ov-fuel">
+  <div><h2>{{ t('reev_fuel_level') }}</h2><strong>{{ status.fuel_level_pct|nice }}<small> %{% if status.get('fuel_liters') %}, {{ status.fuel_liters|nice }} L{% endif %}</small></strong></div>
+  {% if status.get('fuel_range_km') %}<div><h2>{{ t('reev_fuel_range') }}</h2><strong>{{ dist_val(status.fuel_range_km)|int }}<small> {{ dist_unit() }}</small></strong></div>{% endif %}
+</div>
+{% if status.get('combined_range_km') %}<dl class="ov-rows"><div><dt>{{ t('reev_combined_range') }}</dt><dd>{{ dist_val(status.combined_range_km)|int }} {{ dist_unit() }}</dd></div></dl>{% endif %}
+{% endif %}
+
+{% set facts = [(t('odometer'), (status.odometer_km or 0)|dist(0))] %}
+{% if 'inside_temp' not in absent and status.inside_temp is not none %}{% set _ = facts.append(('Interior' if es else t('inside_temp'), status.inside_temp|temp(0))) %}{% endif %}
+{% if 'outside_temp' not in absent and status.outside_temp is not none %}{% set _ = facts.append((t('outside_temp_label'), status.outside_temp|temp(0))) %}{% endif %}
+{% if 'battery_temp' not in absent and status.battery_min_temp is not none %}{% set _ = facts.append((t('battery_temp'), status.battery_min_temp|temp(0))) %}{% endif %}
+<dl class="ov-facts n{{ facts|length }}">{% for name, value in facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+
+{# only while they say something #}
+{% set rows = [] %}
+{% if drv %}{% set _ = rows.append((t('speed'), speed_val(status.speed_kmh or 0)|int ~ ' ' ~ speed_unit(), '')) %}
+{% elif status.ready %}{% set _ = rows.append(('Coche' if es else 'READY', 'Encendido' if es else t('ready_state_on'), 'warn')) %}{% endif %}
+{% if status.climate_on %}{% set _ = rows.append((t('climate'), (('Encendida, a ' if es else t('on_state') ~ ', ') ~ status.climate_target_temp|temp(0)) if status.climate_target_temp is not none else ('Encendida' if es else t('on_state')), '')) %}{% endif %}
+{% if status.sunshade_pct %}{% set _ = rows.append((t('win_sunshade'), t('shade_open_state') if status.sunshade_pct >= 100 else t('shade_open_state') ~ ', ' ~ status.sunshade_pct|int ~ ' %', '')) %}{% endif %}
+{% if status.security_active is not none and not status.security_active and status.is_locked %}{% set _ = rows.append((t('security_label'), t('security_off'), 'warn')) %}{% endif %}
+{% if car_resp and car_resp.state in ('intermittent', 'unresponsive') %}{% set _ = rows.append((t('car_resp_title'), t('car_resp_' ~ car_resp.state) ~ ', ' ~ car_resp.confirmed ~ '/' ~ car_resp.total, 'warn')) %}{% endif %}
+{% if battery_price %}{% set _ = rows.append((t('blended_price'), battery_price|price3 ~ ' ' ~ currency.symbol ~ '/kWh', '')) %}{% endif %}
+{% if rows %}<dl class="ov-rows">{% for name, value, tone in rows %}<div><dt>{{ name }}</dt><dd class="{{ tone }}">{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+
+{% set tyres = theme_tyres() %}
+{% if tyres %}
+<a class="ov-tyres" href="vehicle">
+  <h2>{{ 'Neumáticos' if es else t('tyre_pressure') }}</h2>
+  <div>
+    <svg viewBox="0 0 200 372" aria-hidden="true">
+      {% for k, x, y in [('fl', 28, 66), ('fr', 158, 66), ('rl', 28, 260), ('rr', 158, 260)] %}<rect class="vh-wheel {{ tyres[k].tone }}" x="{{ x }}" y="{{ y }}" width="14" height="50" rx="6"/>{% endfor %}
+      <path class="vh-body" d="M100 8C136 8 158 20 161 52L164 110V262L160 318C157 346 134 358 100 358S43 346 40 318L36 262V110L39 52C42 20 64 8 100 8Z"/>
+      <path class="vh-glass" d="M52 112Q100 94 148 112L138 146Q100 137 62 146Z"/><rect class="vh-glass" x="62" y="156" width="76" height="92" rx="14"/><path class="vh-glass" d="M62 258Q100 266 138 258L146 290Q100 302 54 290Z"/>
+    </svg>
+    {% for k in ('fl', 'fr', 'rl', 'rr') %}
+    <p class="{{ k }} {{ tyres[k].tone }}"><span class="sr-only">{{ t('tyre_' ~ k) }}: </span><b>{% if tyres[k].bar is none %}—{% elif pressure_unit is defined and pressure_unit() == 'bar' %}{{ tyres[k].bar|dec(2) }}<small> bar</small>{% else %}{{ tyres[k].bar|pressure }}{% endif %}</b>{% if tyres[k].tone in ('warn', 'bad') %}<em>{{ t('tyre_' ~ tyres[k].status) }}</em>{% endif %}</p>
+    {% endfor %}
+  </div>
+</a>
+{% endif %}
+{% else %}
+<div class="ov-none"><h2>{{ t('waiting_data') }}</h2><p>{{ 'Aparecerán aquí en cuanto el coche conteste.' if es else t('check_poller') }}</p></div>
+{% endif %}

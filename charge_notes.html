@@ -1,0 +1,11 @@
+{# Theme: Charges, under the title: a charge whose kind nobody has said yet, and the one place being looked at. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set back_q = back_link.href|urlencode if back_link else '' %}
+{% if unconfirmed and not station %}
+<p class="ch-note ask">{% if es %}{{ 'Una carga no tiene' if unconfirmed == 1 else unconfirmed ~ ' cargas no tienen' }} tipo y no {{ 'cuenta' if unconfirmed == 1 else 'cuentan' }} como de casa ni pública.{% else %}{{ 'One charge has' if unconfirmed == 1 else unconfirmed ~ ' charges have' }} no type and {{ 'counts' if unconfirmed == 1 else 'count' }} neither as home nor public.{% endif %}
+  {% if unconfirmed_id %}<a href="charges/{{ unconfirmed_id }}{% if back_q %}?back={{ back_q }}{% endif %}">{{ ('Elegir el tipo' if unconfirmed == 1 else 'Empezar por la última') if es else ('Choose the type' if unconfirmed == 1 else 'Start with the latest') }}</a>{% endif %}</p>
+{% endif %}
+{% if station %}
+<p class="ch-note">{{ 'Solo las cargas en' if es else 'Only the charges at' }} <b>{{ station_info.name if station_info and station_info.name else t('map_unnamed_station') }}</b>.
+  <a href="charges{% if back_q %}?back={{ back_q }}{% endif %}">{{ 'Ver todas' if es else 'See them all' }}</a></p>
+{% endif %}

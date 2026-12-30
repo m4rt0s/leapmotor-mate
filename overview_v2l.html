@@ -1,0 +1,9 @@
+{# Theme: Overview, under the car and only while it is powering something (partials/v2l_card.html, every 10 s).
+   What leaves the battery is measured; what reaches the socket Mate works out from it, so it says "about". #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% macro wh(n) %}{% if n >= 1000 %}{{ (n / 1000)|dec(1) }} kWh{% else %}{{ n|round|int }} Wh{% endif %}{% endmacro %}
+{% if v2l and v2l.active %}
+<div class="hs-charge"><p class="hs-now">{{ 'Salen de la batería' if es else t('v2l_from_battery') }} {{ v2l.battery_w|int }} <small>W</small></p>
+{% if v2l.battery_wh >= 0.5 %}<p>{{ wh(v2l.battery_wh) }} {{ 'desde que empezó' if es else 'since it started' }}</p>{% endif %}
+<p>{% if v2l.load_w %}{{ 'Al aparato le llegan unos' if es else 'About' }} {{ v2l.load_w|int }} W{% if v2l.load_wh >= 0.5 %} ({{ wh(v2l.load_wh) }}){% endif %}{{ '' if es else ' reach the device' }}{% else %}{{ 'Es lo que gasta el propio coche: el aparato casi no se nota' if es else 'That is what the car itself uses: the device hardly shows' }}{% endif %}</p></div>
+{% endif %}

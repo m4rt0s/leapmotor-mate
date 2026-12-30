@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{# Theme: Prepare the car. One form in sight, for now; what it does on being switched on is a row that opens a dialog.
+   What runs at a set time is in Scheduling.
+   Same fields and routes as Mate's own page (api/prepare-car/…). #}
+{% block autorefresh %}0{% endblock %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% block title %}{{ t('nav_prepare_car') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% import 'partials/_icons.html' as ico %}
+{% import 'partials/theme_prep_macros.html' as prep with context %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% macro x() %}<button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>{% endmacro %}
+<div class="mb-5"><h1 class="text-xl font-bold text-white">{{ t('nav_prepare_car') }}</h1>
+  <p class="text-sm text-slate-400 mt-1">{{ 'Déjalo a tu gusto antes de salir.' if es else t('prep_intro') }}</p></div>
+
+<div id="pc">
+  {# the same test as Commands: with no rights read from the car there is nothing to send #}
+  {% set css = api_v2_command_css or '' %}{% set mute = 'api/command/lock"' in css and 'api/command/quick_cool"' in css and 'api/command/find_car"' in css %}
+  {% if mute %}<p class="pc-note" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg><span>{{ 'Ahora no se pueden enviar órdenes al coche. Los mandos vuelven solos.' if es else 'Commands cannot be sent right now. The controls come back on their own.' }}</span></p>{% endif %}
+  <section class="card pc-now" aria-labelledby="pc-now-t"{% if mute %} hidden{% endif %}>
+    <h2 id="pc-now-t">{{ 'Ahora' if es else t('prep_immediate_title') }}</h2>
+    <form id="pc-form" hx-post="api/prepare-car/now" hx-target="#pc-said" hx-swap="innerHTML" hx-confirm="{{ t('prep_immediate_confirm') }}" hx-disabled-elt="#pc button">
+      <div class="pc-set">{{ prep.controls('n', es) }}</div>
+      <input type="hidden" name="dest_name" value=""><input type="hidden" name="dest_lat" value=""><input type="hidden" name="dest_lon" value="">
+      <div class="pc-go">
+        <button type="submit" class="pc-main"><span>{{ t('prep_send_now') }}</span><span class="busy">{{ t('prep_now_wait') }}</span></button>
+        <button type="button" id="pc-off" hx-post="api/prepare-car/off" hx-target="#pc-said" hx-swap="innerHTML" hx-confirm="{{ t('prep_off_confirm') }}" hx-disabled-elt="#pc button"><span>{{ 'Apagar todo' if es else 'Turn all off' }}</span><span class="busy">{{ t('prep_off_wait') }}</span></button>
+      </div>
+      <p id="pc-said" role="status"></p>
+    </form>
+  </section>
+
+  <div class="pc-side">
+    <section class="card" id="pc-auto" aria-labelledby="pc-auto-t">
+      {% set c = ready_cfg %}
+      {% set what = prep.summary(es, c.ac_preset, {'cool': 18, 'heat': 32}[c.ac_preset] or [[c.ac_temperature, 18]|max, 32]|min, c.seat_driver, c.seat_copilot, c.steering, c.mirror, c.windows_pct) %}
+      <header><h2 id="pc-auto-t">{{ 'Al encender el coche' if es else t('ready_title') }}</h2>
+        <input class="pc-sw" type="checkbox" role="switch" aria-labelledby="pc-auto-t"{% if c.enabled %} checked{% endif %}{% if not what|trim %} data-empty{% endif %}></header>
+      <div class="pc-sum{{ '' if c.enabled else ' off' }}">
+        <div>{% if what|trim %}<b>{{ what }}</b><span>{% if c.temp_enabled %}{{ 'Si dentro hay' if es else 'If inside it is' }} {{ ('más de' if c.temp_comparator == '>' else 'menos de') if es else t('ready_above') if c.temp_comparator == '>' else t('ready_below') }} {{ c.temp_value|nice }} °C{% else %}{{ 'Cada vez que lo enciendas' if es else 'Every time you switch it on' }}{% endif %}</span>
+          {% else %}<span>{{ 'Elige qué quieres que ponga solo en cada encendido.' if es else 'Choose what it should do on its own.' }}</span>{% endif %}</div>
+        <button type="button" class="pc-edit">{{ t('prep_edit') if what|trim else ('Elegir' if es else 'Choose') }}</button>
+      </div>
+      <p class="pc-bad" role="alert" hidden></p>
+      <script type="application/json" id="pc-cfg">{{ c|tojson }}</script>
+    </section>
+    <p class="pc-link">{{ '¿Siempre a la misma hora?' if es else 'Always at the same time?' }} <a href="scheduling">{{ 'Prográmalo' if es else 'Schedule it' }}</a></p>
+  </div>
+</div>
+
+<dialog id="pc-rdy" class="th-dialog" aria-labelledby="pc-rdy-h" tabindex="-1"><form method="dialog" novalidate>
+  <header><h2 id="pc-rdy-h">{{ 'Al encender el coche' if es else t('ready_title') }}</h2>{{ x() }}</header>
+  <div class="body">
+    <div class="pc-what">{{ prep.controls('r', es) }}
+      <div class="pc-row" role="radiogroup" aria-labelledby="r-win">{{ prep.row(ico.mdi('car-side', ''), t('windows'), 'r-win') }}
+        {% if wins_stops|length <= 5 %}<span class="pc-seg"><label><input type="radio" name="windows" value="" checked><span>No</span></label>{% for w in wins_stops %}<label><input type="radio" name="windows" value="{{ w }}"><span>{{ w ~ ' %' if w else 'Cerrar' if es else 'Close' }}</span></label>{% endfor %}</span>
+        {% else %}<span class="unit"><input type="number" name="windows" min="0" max="100" value=""><i>%</i></span>{% endif %}</div>
+    </div>
+    <fieldset><legend>{{ 'Cuándo' if es else 'When' }}</legend>
+      <div class="pick"><label><input type="radio" name="when" value="" checked><span>{{ 'Siempre' if es else 'Always' }}</span></label><label><input type="radio" name="when" value=">"><span>{{ 'Si hace calor' if es else 'If it is hot' }}</span></label><label><input type="radio" name="when" value="<"><span>{{ 'Si hace frío' if es else 'If it is cold' }}</span></label></div></fieldset>
+    <label class="f" data-temp hidden><span></span><span class="unit"><input type="number" name="temp_value" min="-20" max="60" step="1" value="25"><i>°C</i></span>
+      <small>{{ 'Es la temperatura dentro del coche, no la de la calle.' if es else 'The temperature inside the car, not outdoors.' }}</small></label>
+    <small>{{ 'Se pone una vez por encendido; una parada sin apagar el coche no lo repite.' if es else t('ready_hint') }}</small>
+  </div>
+  <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="no"></button><button type="submit" class="ok">{{ 'Guardar' if es else 'Save' }}</button></footer>
+</form></dialog>
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+{% include 'partials/theme_prep_js.html' %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, $ = function (s, r) { return (r || document).querySelector(s); }, all = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+  var now = $('#pc-form'), PICK = prep.PICK, paint = prep.paint, data = prep.data, empty = prep.empty, put = prep.put, get = prep.get, post = prep.post, check = prep.check;
+  // ── now: it starts with what was used last
+  put(now, prep.last());
+  all('#pc-form, .th-dialog form').forEach(function (f) { f.addEventListener('input', function () { paint(f); }); });
+  now.addEventListener('input', function () { $('#pc-said').textContent = ''; });
+  now.parentNode.addEventListener('submit', function (e) {
+    if (!empty(now)) return;
+    e.preventDefault(); e.stopPropagation();
+    $('#pc-said').textContent = PICK; $('#pc-said').className = 'bad';
+  }, true);
+  // while it is on its way the choices rest: what was sent is what stays on screen
+  var sent = null;
+  // a slider at rest is not sent, and Mate would put its own 25
+  now.addEventListener('htmx:configRequest', function (e) { if (e.detail.elt === now) e.detail.parameters.ac_temperature = data(now).get('ac_temperature'); });
+  document.body.addEventListener('htmx:beforeRequest', function (e) {
+    if (e.detail.target.id !== 'pc-said') return;
+    $('#pc-said').textContent = ''; $('.pc-set', now).inert = true; sent = get(now);
+  });
+  // turning off goes piece by piece: say which ones did not
+  function left(raw) {
+    var parts = es ? { 'A/C': 'la climatización', seat: 'los asientos', steering: 'el volante', mirror: 'los retrovisores' } : { 'A/C': 'the climate', seat: 'the seats', steering: 'the steering wheel', mirror: 'the mirrors' };
+    return Object.keys(parts).filter(function (k) { return new RegExp('(^|; )' + k + '[^;:]*: ').test(raw); }).map(function (k) { return parts[k]; });
+  }
+  document.body.addEventListener('htmx:afterRequest', function (e) {
+    var out = $('#pc-said'), off = e.detail.elt !== now;
+    if (e.detail.target !== out) return;
+    e.detail.elt.classList.remove('htmx-request');   // htmx 1.9 never clears it on a button that also disables itself
+    $('.pc-set', now).inert = false;
+    var xhr = e.detail.xhr, h = prep.heard(e.detail.successful, xhr.status, new DOMParser().parseFromString(xhr.responseText || '', 'text/html').body.textContent.trim());
+    var some = off && h.raw ? left(h.raw) : [];
+    out.className = h.kind === 'ok' ? '' : h.kind;
+    if (h.kind === 'ok') {
+      if (!off) localStorage.setItem('prep-last', JSON.stringify(sent));
+      out.textContent = off ? (es ? 'Enviado. Tarda un momento en apagarse.' : 'Sent. It takes a moment to switch off.') : es ? 'Enviado. Tarda un momento en empezar.' : 'Sent. It takes a moment to start.';
+    } else if (h.kind === 'wait') out.innerHTML = es ? 'Enviado, pero el coche aún no lo ha confirmado. Míralo en <a href="vehicle">Vehículo</a> antes de repetirlo.' : 'Sent, but the car has not confirmed it yet. Look in <a href="vehicle">Vehicle</a> before sending it again.';
+    else out.textContent = some.length ? (es ? 'No se ha podido apagar: ' : 'It could not switch off: ') + some.join(', ') + '.' : h.text;
+    setTimeout(function () { if (document.activeElement === document.body) (off ? $('#pc-off') : $('.pc-main')).focus(); });
+  });
+  // no orders for now: look again every so often, and come back when there are
+  if ($('.pc-note')) setInterval(function () {
+    if (document.hidden || $('dialog[open]')) return;
+    fetch('prepare-car').then(function (r) { return r.ok ? r.text() : ''; }).then(function (h) { var n = new DOMParser().parseFromString(h, 'text/html'); if (n.getElementById('pc-form') && !n.querySelector('.pc-note') && !$('dialog[open]')) location.reload(); }).catch(function () {});
+  }, 30000);
+
+  // ── on switching the car on
+  var rdy = $('#pc-rdy'), rf = $('form', rdy);
+  function body(f, on) {
+    var b = data(f), w = b.get('when'), win = b.get('windows');
+    b.set('ready_enabled', on ? '1' : '0'); b.set('temp_enabled', w ? '1' : '0'); b.set('temp_comparator', w || '>');
+    b.set('windows_enabled', win ? '1' : '0'); b.set('windows_pct', win || '0');
+    return b;
+  }
+  function fresh() { return fetch('prepare-car').then(function (r) { return r.text(); }).then(function (h) { var n = new DOMParser().parseFromString(h, 'text/html').getElementById('pc-auto'); if (!n) throw 0; $('#pc-auto').replaceChildren.apply($('#pc-auto'), [].slice.call(n.childNodes)); }).catch(function () { location.reload(); }); }
+  // saving keeps it on or off as it was; the first time there is nothing to keep, and the button says it switches on
+  function first() { return $('#pc-auto .pc-sw').hasAttribute('data-empty'); }
+  var openRdy = thDialog(rdy, { check: check, save: function (f) { return post('prepare-car/ready-automation', body(f, first() || $('#pc-auto .pc-sw').checked)).then(fresh); }, back: function () { return $('#pc-auto .pc-edit'); } });
+  function when() {
+    var w = rf.elements.when.value, box = $('[data-temp]', rdy);
+    box.hidden = !w; rf.elements.temp_value.disabled = !w; rf.elements.temp_value.required = !!w;
+    $('span', box).textContent = w === '>' ? (es ? 'Cuando dentro haya más de' : 'When inside it is above') : (es ? 'Cuando dentro haya menos de' : 'When inside it is below');
+  }
+  rf.addEventListener('change', function (e) {
+    if (e.target.name === 'when' && !rf.dataset.typed) rf.elements.temp_value.value = e.target.value === '<' ? 10 : 25;
+    if (e.target.name === 'temp_value') rf.dataset.typed = '1';
+    when();
+  });
+  function fill() {
+    var c = JSON.parse($('#pc-cfg').textContent), near = all('input[type="radio"][name="windows"]', rf).filter(function (r) { return r.value; }).map(function (r) { return +r.value; });
+    rf.reset();
+    put(rf, { ac: c.ac_preset, temp: c.ac_temperature, driver: c.seat_driver, copilot: c.seat_copilot, steering: c.steering, mirror: c.mirror });
+    rf.elements.windows.value = c.windows_pct == null ? '' : near.length ? near.reduce(function (a, b) { return Math.abs(b - c.windows_pct) < Math.abs(a - c.windows_pct) ? b : a; }) : c.windows_pct;   // 0 closes them, nothing leaves them alone
+    rf.elements.when.value = c.temp_enabled ? c.temp_comparator : '';
+    rf.elements.temp_value.value = c.temp_value; if (c.temp_enabled) rf.dataset.typed = '1'; else delete rf.dataset.typed;
+    rdy.dataset.save = first() ? (es ? 'Activar' : 'Switch on') : '';
+    when();
+  }
+  $('#pc').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b.closest('#pc-auto')) { fill(); openRdy(); }
+  });
+  $('#pc').addEventListener('change', function (e) {
+    var s = e.target, bad;
+    if (!s.closest('#pc-auto')) return;
+    if (s.hasAttribute('data-empty')) { s.checked = false; fill(); return openRdy(); }
+    fill(); s.disabled = true; bad = $('#pc-auto .pc-bad'); bad.hidden = true;
+    post('prepare-car/ready-automation', body(rf, s.checked)).then(fresh).then(function () { $('#pc-auto .pc-sw').focus(); }).catch(function (x) { s.checked = !s.checked; s.disabled = false; bad.textContent = thWhy(x); bad.hidden = false; });
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,23 @@
+{# Over the car: one quiet line when everything is shut; otherwise only what is open. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% macro ico(d) %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{% endmacro %}
+{% set doors = [status.door_driver_open, status.door_passenger_open, status.door_rear_left_open, status.door_rear_right_open]|select|list|length if status else 0 %}
+{% set shut = 'M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3' %}
+{% set glass = 'M4 14 9 5h11v9zM3 19h18' %}
+<div class="hs-state">
+  {% if doors %}
+  <span class="hs-chip alert">{{ ico('M5 20V11l5-7h9v16zM5 12h14M15 16h1.5') }}{% if es %}{{ 'Puerta abierta' if doors == 1 else doors ~ ' puertas abiertas' }}{% else %}{{ 'Door open' if doors == 1 else doors ~ ' doors open' }}{% endif %}</span>
+  {% endif %}
+  {% if trunk %}
+  <span class="hs-chip alert">{{ ico('M5 12l2-6h10l2 6M4 12h16v6H4zM9 15h6') }}{{ t('hero_trunk_open') }}</span>
+  {% endif %}
+  {% if wins %}
+  <span class="hs-chip warn">{{ ico(glass) }}{% if es and status.windows_open_count %}{{ 'Ventanilla abierta' if status.windows_open_count == 1 else status.windows_open_count ~ ' ventanillas abiertas' }}{% else %}{{ t('hero_windows_open') }}{% endif %}</span>
+  {% endif %}
+  {% if locked is not none and not locked and not doors %}
+  <span class="hs-chip warn">{{ ico('M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 7.6-1.7') }}{{ 'Sin bloquear' if es else t('hero_doors_unlocked') }}</span>
+  {% endif %}
+  {% if not (doors or trunk or wins) and (locked or (locked is none and wins is not none)) %}
+  <span class="hs-chip">{% if locked %}{{ ico(shut) }}{% if wins is none %}{{ t('hero_doors_locked') }}{% else %}{{ 'Todo cerrado' if es else t('hero_doors_locked') }}{% endif %}{% else %}{{ ico(glass) }}{{ t('hero_windows_closed') }}{% endif %}</span>
+  {% endif %}
+</div>

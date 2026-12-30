@@ -1,0 +1,58 @@
+{# Theme: what the pack loses while the car is off. Fetched by battery.html. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set rate = vampire.typical_pct_per_day %}
+{% if not vampire.measurable_count %}
+<p class="rp-no">{% if vampire.rejected %}{{ 'Aparcado no ha perdido nada que se pueda medir.' if es else 'It has lost nothing measurable while parked.' }}{% else %}{{ 'Todavía no hay ninguna parada larga que medir.' if es else 'No stop long enough to measure yet.' }}{% endif %}</p>
+{% else %}
+<div class="ch-hero">
+  <strong>{{ rate|dec(1) }}<small> {{ '% al día' if es else '% a day' }}</small></strong>
+  <span>{{ 'Media con el coche apagado, sin contar las cargas' if es else 'Average with the car off, charges aside' }}</span>
+  {% if vampire.below_threshold %}<span>{% if es %}{{ 'Una parada perdió' if vampire.below_threshold == 1 else vampire.below_threshold ~ ' paradas perdieron' }} menos del {{ vampire.min_drop_pct|dec(1) }} % y no {{ 'sale' if vampire.below_threshold == 1 else 'salen' }} abajo{% else %}{{ 'One stop' if vampire.below_threshold == 1 else vampire.below_threshold ~ ' stops' }} lost under {{ vampire.min_drop_pct|dec(1) }}% and {{ 'is' if vampire.below_threshold == 1 else 'are' }} not drawn{% endif %}</span>{% endif %}
+</div>
+{% if vampire.count %}
+<figure class="rp-days bh-park">
+  <figcaption><h3>{{ 'Batería perdida por día (%)' if es else 'Battery lost each day (%)' }}</h3><output aria-live="polite"></output></figcaption>
+  <div class="plot" tabindex="0" role="group" aria-label="{{ 'Batería perdida por día. Con las flechas pasas de un día a otro.' if es else 'Battery lost each day. Use the arrow keys to move between days.' }}"></div>
+</figure>
+<script>
+(function () {
+  const es = {{ 'true' if es else 'false' }}, lost = {{ vampire.windows|tojson }}, none = {{ vampire.rejected|tojson }};
+  const box = document.querySelector('.bh-park'), plot = box.querySelector('.plot'), DAY = 864e5;
+  const num = function (v, d) { return v.toLocaleString(es ? 'es-ES' : 'en', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 1 }); };
+  // the car's own wall clock, whatever the browser's zone is
+  const wall = function (s) { return Date.parse(s.slice(0, 19) + 'Z'); }, day = function (ms) { return Math.floor(ms / DAY); };
+  const now = new Date(), today = day(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const stops = lost.concat(none), first = Math.min.apply(null, stops.map(function (w) { return day(wall(w.start)); }));
+  const end = Math.max(today, Math.max.apply(null, stops.map(function (w) { return day(wall(w.end)); })));
+  const from = Math.max(end - 29, Math.min(first, end - 13)), days = [];
+  for (let d = from; d <= end; d++) days.push({ at: d, drop: 0, hours: 0, flat: false, blind: false });
+  // a stop of several days shares its loss between them, by the hours each one had
+  stops.forEach(function (w) {
+    const a = wall(w.start), b = wall(w.end), kept = !w.why;
+    for (let d = Math.max(day(a), from); d <= day(b); d++) {
+      const part = (Math.min(b, (d + 1) * DAY) - Math.max(a, d * DAY)) / (b - a || 1), one = days[d - from];
+      if (!one || part <= 0) continue;
+      if (kept) { one.drop += w.drop_pct * part; one.hours += w.hours * part; } else if (w.why === 'woke_driving') one.blind = true; else one.flat = true;
+    }
+  });
+  const most = Math.max.apply(null, days.map(function (d) { return d.drop; }));
+  const half = [.25, .5, 1, 1.5, 2, 3, 4, 5, 10, 15, 20, 30, 50].find(function (h) { return h * 2 >= most; });
+  const name = function (d) { return thDay(new Date(d * DAY).toISOString()); };
+  plot.innerHTML = '<span class="y" style="bottom:100%">' + num(half * 2) + '</span><span class="y" style="bottom:50%">' + num(half, half === .25 ? 2 : 0) + '</span><span class="y" style="bottom:0">0</span><div class="bars" aria-hidden="true">' +
+    days.map(function (d, i) { return '<i>' + (d.drop ? '<b style="height:' + Math.max(d.drop / half / 2 * 100, 1.5) + '%"></b>' : '') + ((days.length - 1 - i) % 7 === 0 ? '<em>' + new Date(d.at * DAY).getUTCDate() + '</em>' : '') + '</i>'; }).join('') + '</div>';
+  const top = days.reduce(function (b, d, i) { return d.drop >= days[b].drop ? i : b; }, 0);
+  thRead(box, {
+    marks: plot.querySelectorAll('.bars > i'),
+    near: function (x) { return Math.max(0, Math.min(days.length - 1, Math.floor(x * days.length))); },
+    say: function (i) {
+      const d = days[i < 0 ? top : i], amount = d.drop >= .05 ? num(d.drop, 1) + '\u00a0%' : (es ? 'menos de 0,1\u00a0%' : 'under 0.1%');
+      if (i < 0) return (es ? 'Máximo: ' : 'Most: ') + name(d.at) + ', ' + amount;
+      if (d.drop) return name(d.at) + ', ' + amount + (es ? ' en ' : ' in ') + num(Math.max(1, Math.round(d.hours))) + (es ? '\u00a0h aparcado' : '\u00a0h parked');
+      return name(d.at) + ', ' + (d.flat ? (es ? 'aparcado, sin pérdida medible' : 'parked, nothing measurable') : d.blind ? (es ? 'no se pudo medir' : 'could not be measured') : (es ? 'sin paradas medidas' : 'no stops measured'));
+    }
+  });
+})();
+</script>
+{% endif %}
+<p class="bh-row"><span>{{ 'Una semana aparcado' if es else 'A week parked' }}</span><b>{% if rate * 7 >= 100 %}{{ 'toda la batería' if es else 'the whole battery' }}{% elif rate * 7 < 1 %}{{ 'menos del 1 %' if es else 'under 1%' }}{% else %}{{ 'unos' if es else 'about' }} {{ (rate * 7)|round|int }} %{% endif %}</b></p>
+{% endif %}

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{# Theme: everything Mate has recorded, told like a monthly report (driving and charging, same order, same words),
+   and the months under it, each one a way into its report. #}
+{% block autorefresh %}0{% endblock %}
+{% block title %}{{ t('stats_tab_totals') }} · {{ t('nav_statistics') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% include 'partials/statistics/_tabs.html' %}
+{% set all = theme_stats_months() %}
+{% set c100 = totals.cost100 %}
+{% if not totals.trip_count and not totals.charge_count %}
+<section class="card rp-none">
+  <h2>{{ t('no_data_yet') }}</h2>
+  <p>{{ t('stats_after_trip') }}</p>
+</section>
+{% else %}
+{% if totals.since %}<p class="sk-since">{{ 'Desde el' if es else 'Since' }} {{ totals.since|localdate }}{{ ', cuando Mate empezó a registrar' if es else ', when Mate started recording' }}</p>{% endif %}
+<div id="rp" class="sk">
+  <section class="card" aria-labelledby="sk-d">
+    <h2 id="sk-d">{{ t('report_driving') }}</h2>
+    {% if not totals.trip_count %}<p class="rp-no">{{ 'Ningún trayecto todavía.' if es else 'No trips yet.' }}</p>{% else %}
+    {% set h, m = ((totals.total_drive_min or 0) // 60)|int, ((totals.total_drive_min or 0) % 60)|int %}
+    <div class="ch-hero">
+      <strong>{{ dist_val(totals.total_km or 0)|round|int }}<small> {{ dist_unit() }}</small></strong>
+      <span>{{ totals.trip_count }} {{ ('trayecto' if totals.trip_count == 1 else 'trayectos') if es else t('total_trips')|lower }}{% if h or m %}, {% if h %}{{ h }} h {% endif %}{{ m }} min {{ 'al volante' if es else t('drive_time')|lower }}{% endif %}</span>
+      {% if totals.drive_time_excluded %}<span>{{ t('drive_time_partial').format(n=totals.drive_time_excluded) }}</span>{% endif %}
+    </div>
+    <dl class="rp-figures">
+      <div><dt>{{ 'Consumo' if es else t('avg_efficiency') }}</dt><dd>{% if totals.avg_efficiency %}{{ eff_val(totals.avg_efficiency)|dec(1) }}<small>{{ eff_unit() }}</small>{% else %}—{% endif %}</dd></div>
+      <div><dt>{{ 'Energía usada' if es else t('energy_used') }}</dt><dd>{% if totals.total_kwh_used %}{{ totals.total_kwh_used|dec(1) }}<small>kWh</small>{% else %}—{% endif %}</dd></div>
+      {% if not is_reev %}<div><dt>{{ 'Recuperada' if es else t('total_regen') }}</dt><dd>{{ (totals.total_regen_kwh or 0)|dec(1) }}<small>{{ 'kWh al frenar' if es else 'kWh' }}{% if totals.regen_pct %}, {{ totals.regen_pct|dec(1) }}&nbsp;%{% endif %}</small></dd></div>{% endif %}
+    </dl>
+    {% if totals.avg_efficiency and totals.avg_efficiency_km and (totals.total_km - totals.avg_efficiency_km) > 0.5 %}<p class="sk-note">{{ 'Consumo' if es else t('avg_efficiency') }}: {{ (t('stats_eff_over_km_reev') if is_reev else t('stats_eff_over_km')).format(km=totals.avg_efficiency_km|nice) }}</p>{% endif %}
+    {% if totals.energy_trips and totals.energy_km and (totals.total_km - totals.energy_km) > 0.5 %}<p class="sk-note">{{ 'Energía usada' if es else t('energy_used') }}: {{ t('stats_energy_partial').format(n=totals.energy_trips, tot=totals.trip_count) }}</p>{% endif %}
+    <div class="sk-rows">
+      {# Mate only looks at trips of 15 km or more, so it can come out worse than the average: then it is no best #}
+      {% if totals.best_efficiency and totals.best_efficiency <= (totals.avg_efficiency or 999) %}<p><span>{{ 'Mejor trayecto de 15 km o más' if es else 'Best trip of 15 km or more' }}</span><b>{{ eff_val(totals.best_efficiency)|dec(1) }} {{ eff_unit() }}</b></p>{% endif %}
+      {% if c100 and c100.kwh_100km and not c100.kwh_missing and c100.kwh_100km > (totals.avg_efficiency or 0) %}<p><span>{{ 'Consumo contando lo parado' if es else 'Total use, standing included' }}</span><b>{{ eff_val(c100.kwh_100km)|dec(1) }} {{ eff_unit() }}</b></p>{% endif %}
+      {% set v2l = totals.v2l_kwh or {} %}
+      {% if v2l.battery %}<p><span>{{ 'Salió de la batería con V2L' if es else t('v2l_total') ~ ', ' ~ t('v2l_from_battery')|lower }}{% if v2l.load %}<small>{{ 'A los aparatos llegaron unos' if es else 'About' }} {{ v2l.load|dec(1) }} kWh{{ '' if es else ' reached the devices' }}</small>{% endif %}</span><b>{{ v2l.battery|dec(1) }} kWh</b></p>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="sk-c">
+    <h2 id="sk-c">{{ 'Carga' if es else t('report_charging') }}</h2>
+    {% if not totals.charge_count %}<p class="rp-no">{{ 'Ninguna carga todavía.' if es else 'No charges yet.' }}</p>{% else %}
+    {% set n, priced = all.count or totals.charge_count, all.priced or 0 %}
+    {% set charged = all.kwh if all else (totals.total_kwh_charged or 0) %}
+    {% set costed = priced and all.cost %}
+    <div class="ch-hero">
+      <strong>{% if costed %}{{ all.cost|money }}{% else %}{{ (charged + 0.001)|dec(1) }}<small> kWh</small>{% endif %}</strong>
+      <span>{{ n }} {{ t('session_inline_one') if n == 1 else t('session_inline_many') }}</span>
+      {% if all and priced < all.count %}<span class="was">{% if es %}{{ 'Solo ' ~ priced if priced else 'Ninguna' }} de {{ all.count }} con precio.{% else %}{{ t('avg_price_partial').format(n=priced, tot=all.count) }}{% endif %} <a href="costs">{{ 'Pon tu tarifa' if es else t('costs_title') }}</a></span>{% endif %}
+    </div>
+    {% if costed %}<dl class="rp-figures">
+      <div><dt>{{ 'Cargado' if es else t('energy_charged') }}</dt><dd>{{ (charged + 0.001)|dec(1) }}<small>kWh</small></dd></div>
+      <div><dt>{{ t('report_avg_price') }}</dt><dd>{{ (all.cost / all.priced_kwh)|price3 if all.priced_kwh else '—' }}<small>{{ currency.symbol }}/kWh</small></dd></div>
+      <div><dt>{{ 'Cada 100 ' if es else t('report_cost_per') ~ ' 100 ' }}{{ dist_unit() }}</dt><dd>{% if c100 and not c100.partial and not c100.elec_missing %}{{ cost100_val(c100.total_100km)|money }}<small>{{ 'todo lo pagado' if es else 'all you paid' }}</small>{% else %}—{% endif %}</dd></div>
+    </dl>{% endif %}
+    {% set parts = all.places or [] %}
+    {% if parts %}<div class="rp-split">
+      <h3>{{ 'Dónde has cargado' if es else t('report_split_title') }}</h3>
+      {% set colours = {'home': '#22a55a', 'public': '#4a8fe7', 'manual': '#8b93a1'} %}
+      {% set names = {'home': t('report_home'), 'public': t('report_public'), 'manual': t('charge_manual')} %}
+      {% if parts|length > 1 %}<div class="ch-bar" aria-hidden="true">{% for p in parts %}<i style="flex:{{ p.kwh or 0.01 }};background:{{ colours[p.key] }}"></i>{% endfor %}</div>{% endif %}
+      <ul>{% for p in parts %}<li><i style="background:{{ colours[p.key] }}"></i><span>{{ names[p.key] }}</span><span>{{ p.kwh|dec(1) }} kWh</span><b>{{ p.cost|money if costed else p.count ~ ' ' ~ (t('session_inline_one') if p.count == 1 else t('session_inline_many')) }}</b></li>{% endfor %}</ul>
+      {% if all.unconfirmed %}<p>{{ all.unconfirmed }} {{ t('report_unconfirmed') }}</p>{% endif %}
+    </div>{% endif %}
+    <div class="sk-rows">
+      {% if totals.total_kwh_battery and (charged - totals.total_kwh_battery) >= 0.1 %}<p><span>{{ 'Llegó a la batería' if es else 'Reached the battery' }}</span><b>{{ totals.total_kwh_battery|dec(1) }} kWh</b></p>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if all.months %}
+  <section class="card sk-months" aria-labelledby="sk-m">
+    <h2 id="sk-m">{{ 'Por meses' if es else t('stats_tab_months') }}</h2>
+    {# a single month would only say again what is above #}
+    {% if all.months|length == 1 %}
+    <a class="sk-one" href="report?month={{ all.months[0].key }}"><b>{{ all.months[0].label }}</b><span>{{ 'Día a día, con su mapa' if es else 'Day by day, with its map' }}</span></a>
+    {% else %}
+    {% for y in all.years %}
+    {% if all.years|length > 1 %}<details{% if loop.first %} open{% endif %}><summary><b>{{ y.year }}</b><span>{{ y.km|dist(0) }}</span></summary>{% endif %}
+    <div class="sk-table" role="table" aria-label="{{ y.year }}">
+      <div role="row" class="head"><span role="columnheader">{{ 'Mes' if es else 'Month' }}</span><span role="columnheader">{{ 'Trayectos' if es else t('total_trips') }}</span><span role="columnheader">{{ t('distance') }}</span><span role="columnheader">{{ eff_unit() }}</span><span role="columnheader">{{ 'Cargado' if es else t('energy_charged') }}</span></div>
+      {% for m in y.months %}
+      <div role="row"><span role="rowheader"><a href="report?month={{ m.key }}">{{ m.label }}</a></span><span role="cell">{{ m.trips }}<i> {{ ('trayecto' if m.trips == 1 else 'trayectos') if es else t('total_trips')|lower }}</i></span><span role="cell">{{ m.km|dist(0) }}</span><span role="cell">{% if m.avg %}{{ eff_val(m.avg)|dec(1) }}<i> {{ eff_unit() }}</i>{% else %}—{% endif %}</span><span role="cell">{% if m.kwh %}{{ (m.kwh + 0.001)|dec(1) }} kWh<i> {{ 'cargados' if es else 'charged' }}</i>{% else %}—{% endif %}</span></div>
+      {% endfor %}
+    </div>
+    {% if all.years|length > 1 %}</details>{% endif %}
+    {% endfor %}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% set gap = totals.offline_gaps %}
+{% if gap and gap.count %}<p class="sk-since sk-gap">{% if es %}Otros {{ gap.total_km|dist(0) }} sin conexión quedan fuera de estos totales: no se sabe a qué trayecto pertenecen.{% if gap.recovered_km %} {{ t('stats_offline_recovered').format(km=gap.recovered_km|dist(1))|capitalize }}.{% endif %}{% else %}Another {{ gap.total_km|dist(0) }} driven out of contact are not in these totals: they cannot be tied to a trip.{% endif %}</p>{% endif %}
+{% if is_reev %}
+{% if totals.reev_spend %}<div class="mb-6 mt-4">{% include 'partials/statistics/_reev_spend.html' %}</div>{% endif %}
+{% include 'partials/statistics/_breakeven.html' %}
+{% endif %}
+{% endif %}
+{% endblock %}

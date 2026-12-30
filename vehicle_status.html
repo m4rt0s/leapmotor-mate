@@ -1,0 +1,98 @@
+{# The car seen from above: each wheel with its pressure, open doors swung out, open windows and boot
+   lit, and the rest said in one list. Replaces Mate's grid of tiles (partials/vehicle_status.html). #}
+{% if not vs %}
+  <div class="card text-slate-400 text-sm">{{ 'El coche no responde ahora. Se vuelve a intentar solo.' if (lang | default('es')) == 'es' else t('no_data') }}</div>
+{% else %}
+{% set es = (lang | default('es')) == 'es' %}
+{% set TONE = {'too_low': 'bad', 'low': 'warn', 'normal': 'ok', 'high': 'warn', 'too_high': 'bad'} %}
+
+{% macro wheel(key, tp) -%}
+  {%- set st = tyre_status(tp.bar, 1 if tp.low else 0) -%}
+  <div class="vh-tyre vh-{{ key }} {{ TONE[st] if st else 'none' }}">
+    <b>{% if tp.bar is none %}—{% elif pressure_unit is defined and pressure_unit() == 'bar' %}{{ tp.bar | dec(2) }} bar{% else %}{{ tp.bar | pressure }}{% endif %}</b>
+    <span>{{ t('tyre_' ~ key) }}{% if st and st != 'normal' %} <em>{{ t('tyre_' ~ st) }}</em>{% endif %}</span>
+  </div>
+{%- endmacro %}
+
+{% set doors = [('fl', t('door_driver'), vs.doors.driver), ('fr', t('door_passenger'), vs.doors.passenger),
+                ('rl', t('door_rear_left'), vs.doors.rear_left), ('rr', t('door_rear_right'), vs.doors.rear_right),
+                ('trunk', t('door_trunk'), vs.doors.trunk)] %}
+{% set windows = [('fl', t('win_fl'), vs.windows.fl, vs.windows.fl_pct), ('fr', t('win_fr'), vs.windows.fr, vs.windows.fr_pct),
+                  ('rl', t('win_rl'), vs.windows.rl, vs.windows.rl_pct), ('rr', t('win_rr'), vs.windows.rr, vs.windows.rr_pct)] %}
+{# What is open, by name: said once, in its row of the list. #}
+{% macro count(items) -%}
+  {%- set names = [] -%}
+  {%- for i in items if i[2] %}{% set _ = names.append(i[1] | lower ~ ((' ' ~ i[3] ~ ' %') if i[3] is defined and i[3] else '')) %}{% endfor -%}
+  {%- set missing = items | selectattr('2', 'none') | list | length -%}
+  {%- if names | length > 2 %}<dd class="warn">{{ names | length }} {{ 'abiertas' if es else t('open_state') | lower }}</dd>
+  {%- elif names %}<dd class="warn">{{ (names | join(', '))[:1] | upper }}{{ (names | join(', '))[1:] }}</dd>
+  {%- elif missing %}<dd class="muted">{{ t('no_data') }}</dd>
+  {%- else %}<dd>{{ 'Cerradas' if es else t('closed_state') }}</dd>{% endif -%}
+{%- endmacro %}
+
+<section class="vh">
+  <div class="vh-hero">
+    {# The same picture and tag as the Overview: while charging, the still one first, then the animation. #}
+    {% set car = theme_car() if theme_car is defined else {} %}
+    {% set src = 'api/car-picture?v=' ~ ([car.cable_connected, car.charging, car.trunk_open, car.door_driver_open, car.door_passenger_open,
+                  car.door_rear_left_open, car.door_rear_right_open, car.window_fl_open, car.window_rl_open] | join('-')) %}
+    <img src="{{ src ~ '&still=1' if car.charging else src }}" {% if car.charging %}data-live="{{ src }}"{% endif %} alt="" width="1125" height="525" onerror="this.remove()">
+  </div>
+
+  <div class="vh-car">
+    {{ wheel('fl', vs.tyres.fl) }}
+    {{ wheel('fr', vs.tyres.fr) }}
+    <svg viewBox="0 0 200 372" aria-hidden="true">
+      {% for k, x, y, tp in [('fl', 28, 66, vs.tyres.fl), ('fr', 158, 66, vs.tyres.fr), ('rl', 28, 260, vs.tyres.rl), ('rr', 158, 260, vs.tyres.rr)] %}
+        {% set st = tyre_status(tp.bar, 1 if tp.low else 0) %}
+        <rect class="vh-wheel {{ TONE[st] if st else 'none' }}" x="{{ x }}" y="{{ y }}" width="14" height="50" rx="6"/>
+      {% endfor %}
+      <path class="vh-body" d="M100 8C136 8 158 20 161 52L164 110V262L160 318C157 346 134 358 100 358S43 346 40 318L36 262V110L39 52C42 20 64 8 100 8Z"/>
+      <path class="vh-line" d="M58 34Q100 22 142 34"/>
+      <path class="vh-glass" d="M52 112Q100 94 148 112L138 146Q100 137 62 146Z"/>
+      <rect class="vh-glass {{ 'shade-open' if vs.windows.sunshade else '' }}" x="62" y="156" width="76" height="92" rx="14"/>
+      <path class="vh-glass" d="M62 258Q100 266 138 258L146 290Q100 302 54 290Z"/>
+      {% for k, label, st, pct in windows %}
+        {% set x = 49 if k in ('fl', 'rl') else 151 %}
+        {% set y = 150 if k in ('fl', 'fr') else 208 %}
+        <path class="vh-win {{ 'open' if st else '' }}" d="M{{ x }} {{ y }}v46"/>
+      {% endfor %}
+      {% for k, label, st in doors[:4] %}
+        {% set left = k in ('fl', 'rl') %}
+        {% set x = 36 if left else 164 %}
+        {% set y = 130 if k in ('fl', 'fr') else 198 %}
+        {% if st %}
+          <path class="vh-door open" d="M{{ x }} {{ y }}l{{ -26 if left else 26 }} 50"/>
+        {% else %}
+          <path class="vh-door" d="M{{ x }} {{ y }}v62"/>
+        {% endif %}
+      {% endfor %}
+      <path class="vh-boot {{ 'open' if vs.doors.trunk else '' }}" d="{{ 'M52 342L60 369H140L148 342' if vs.doors.trunk else 'M58 326Q100 338 142 326' }}"/>
+    </svg>
+    {{ wheel('rl', vs.tyres.rl) }}
+    {{ wheel('rr', vs.tyres.rr) }}
+  </div>
+
+  <div class="vh-facts">
+    <dl>
+      <div><dt>{{ t('doors') }}</dt>{{ count(doors[:4]) }}</div>
+      <div><dt>{{ t('windows') }}</dt>{{ count(windows) }}</div>
+      <div><dt>{{ t('door_trunk') }}</dt>
+        <dd class="{{ 'warn' if vs.doors.trunk else '' }}">{{ t('no_data') if vs.doors.trunk is none else (('Abierto' if es else t('open_state')) if vs.doors.trunk else ('Cerrado' if es else t('closed_state'))) }}</dd></div>
+      <div><dt>{{ t('win_sunshade') }}</dt>
+        <dd class="{{ 'warn' if vs.windows.sunshade else '' }}">{{ t('no_data') if vs.windows.sunshade is none else (t('shade_open_state') if vs.windows.sunshade else t('shade_closed_state')) }}</dd></div>
+    </dl>
+    {% set cm = vs.climate %}
+    <dl>
+      <div><dt>{{ t('climate_mode') if not es else t('climate') }}</dt>
+        <dd>{% if cm.on is none %}—{% elif not cm.on %}{{ t('off_state') }}{% else %}{{ t('mode_' ~ cm.mode) if cm.mode else t('on_state') }}{% endif %}</dd></div>
+      {% if cm.on %}
+      <div><dt>{{ t('fan_level') }}</dt><dd>{{ (cm.fan ~ ' / ' ~ fan_top) if cm.fan else '—' }}</dd></div>
+      <div><dt>{{ 'Aire' if es else t('recirculation') }}</dt><dd>{% if cm.recirc is none %}—{% else %}{{ ('Recirculado' if es else t('recirc_on')) if cm.recirc else ('Exterior' if es else t('recirc_fresh')) }}{% endif %}</dd></div>
+      {% endif %}
+      <div><dt>{{ t('temp_cabin') }}</dt><dd>{{ (vs.temps.cabin | temp(0)) if vs.temps.cabin is not none else '—' }}</dd></div>
+      <div><dt>{{ t('temp_battery') }}</dt><dd>{{ (vs.temps.battery | temp(0)) if vs.temps.battery is not none else '—' }}</dd></div>
+    </dl>
+  </div>
+</section>
+{% endif %}

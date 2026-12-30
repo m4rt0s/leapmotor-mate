@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{# Theme: Navigation. One place is chosen, from a search, the known places or the chargers near the car, and one bar sends it.
+   Mate's routes: api/nav/chargers and api/nav/send. The search is the theme's own, api/nav/places (theme_nav.py). #}
+{% block autorefresh %}0{% endblock %}
+{% block title %}{{ t('nav_navigation') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+<div class="mb-5"><h1 class="text-xl font-bold text-white">{{ t('nav_title') }}</h1>
+  <p class="text-sm text-slate-400 mt-1">{{ 'Elige un sitio y mándalo al navegador del coche.' if es else 'Pick a place and send it to the car.' }}</p></div>
+
+<div id="nv">
+  <div class="nv-tabs" role="group" aria-label="{{ 'Qué buscas' if es else 'What to look for' }}"><span class="pc-seg">
+    <label><input type="radio" name="nv-mode" value="place" checked><span>{{ 'Dirección' if es else 'Address' }}</span></label>
+    <label><input type="radio" name="nv-mode" value="charger"><span>{{ 'Cargadores' if es else 'Chargers' }}</span></label></span></div>
+  <div class="nv-cols">
+    <section class="card nv-pick">
+      <form id="nv-search" novalidate><label for="nv-q">{{ 'Calle y ciudad, o un sitio' if es else 'Street and city, or a place' }}</label>
+        <div class="cp-find"><input id="nv-q" type="text" enterkeyhint="search" autocomplete="off" maxlength="120"><button type="submit">{{ 'Buscar' if es else 'Find' }}</button></div></form>
+      <div id="nv-net" hidden><label for="nv-op">{{ 'Red' if es else 'Network' }}</label>
+        <select id="nv-op" class="cp-mode"><option value="">{{ 'Todas' if es else 'All' }}</option>{% for q, name in [('iberdrola', 'Iberdrola'), ('zunder', 'Zunder'), ('endesa', 'Endesa'), ('ionity', 'Ionity'), ('tesla', 'Tesla'), ('repsol', 'Repsol')] %}<option value="{{ q }}">{{ name }}</option>{% endfor %}</select></div>
+      <h2 id="nv-head" hidden></h2>
+      <p id="nv-said" role="status"></p>
+      <ul id="nv-list" aria-labelledby="nv-head"></ul>
+      <button type="button" id="nv-more" hidden>{{ 'Ver más' if es else 'Show more' }}</button>
+    </section>
+    <div class="nv-side">
+      <div id="nv-map" class="ch-map" role="group" aria-label="{{ 'Mapa' if es else 'Map' }}"></div>
+      <section id="nv-bar" aria-label="{{ 'Destino elegido' if es else 'Chosen destination' }}" hidden>
+        <div><b></b><span></span></div>
+        <p role="status"></p>
+        <button type="button">{{ 'Enviar al coche' if es else 'Send to the car' }}</button>
+      </section>
+    </div>
+  </div>
+</div>
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, SENT = {{ t('nav_sent')|tojson }}, UNSURE = {{ t('cmd_timeout_car')|tojson }}, MINE = {{ (nav_mine or [])|tojson }};
+  var CAR = {{ [status.latitude, status.longitude]|tojson if status and status.latitude and status.longitude else 'null' }};
+  var $ = function (s) { return document.querySelector(s); };
+  var form = $('#nv-search'), q = $('#nv-q'), net = $('#nv-net'), op = $('#nv-op'), head = $('#nv-head'), said = $('#nv-said'), list = $('#nv-list'), more = $('#nv-more');
+  var bar = $('#nv-bar'), send = bar.querySelector('button'), told = bar.querySelector('p');
+  var SEND = send.textContent, MORE = more.textContent, FEW = 6, failed = false;
+  var items = [], shown = 0, chosen = null, sending = false, turn = 0, kept = {}, last = null;
+  var map = window.thPlaces ? thPlaces($('#nv-map'), CAR, es, choose) : { list: function () {}, pick: function () {} };
+
+  function metres(p) {
+    if (p.dist_m !== undefined) return p.dist_m;
+    if (!CAR) return null;
+    var k = Math.PI / 180, x = (p.lon - CAR[1]) * k * Math.cos((p.lat + CAR[0]) / 2 * k), y = (p.lat - CAR[0]) * k;
+    return 6371000 * Math.hypot(x, y);
+  }
+  function far(p) {
+    var m = metres(p);
+    return m === null ? '' : m < 950 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toLocaleString(es ? 'es-ES' : 'en-GB', { maximumFractionDigits: m < 9950 ? 1 : 0 }) + ' km';
+  }
+  // Mate's "AC · 12.4 kW" and "2/2", as they are read
+  function charger(c) {
+    var info = (c.info || '').split(' · ').join(', '), free = /^(\d+)\/(\d+)$/.exec(c.avail || '');
+    if (es) info = info.replace(/(\d)\.(\d)/g, '$1,$2');
+    if (free) free = es ? (free[1] === '0' ? 'ninguno libre' : free[1] + ' de ' + free[2] + ' libres') : free[1] === '0' ? 'none free' : free[1] + ' of ' + free[2] + ' free';
+    return { name: (c.name || '').replace(/^\((.*)\)$/, '$1').trim() || (es ? 'Punto de recarga' : 'Charging point'), address: c.address || '', more: [info, free].filter(Boolean).join(', '), lat: c.lat, lon: c.lon, dist_m: c.dist_m };
+  }
+  function line(p) { return [p.address, p.more].filter(Boolean).join('. '); }
+
+  // ── the one place that will be sent; null when nothing is chosen
+  function choose(p) {
+    chosen = p;
+    list.querySelectorAll('button').forEach(function (b, i) { b.setAttribute('aria-pressed', items[i] === p ? 'true' : 'false'); });
+    bar.hidden = !p; document.body.classList.toggle('nv-on', !!p);
+    map.pick(p);
+    if (!p) return;
+    var d = far(p);
+    bar.querySelector('b').textContent = p.name; bar.querySelector('span').textContent = [line(p), d && (es ? 'A ' + d : d + ' away')].filter(Boolean).join('. ');
+    told.textContent = ''; told.className = ''; face(false);
+  }
+  function face(again) { send.textContent = sending ? (es ? 'Enviando…' : 'Sending…') : again ? (es ? 'Enviar otra vez' : 'Send again') : SEND; send.classList.toggle('again', !!again && !sending); send.disabled = sending; }
+
+  function draw() {
+    list.replaceChildren.apply(list, items.slice(0, shown).map(function (p) {
+      var li = document.createElement('li'), b = document.createElement('button'), text = document.createElement('div'), n = document.createElement('b'), a = document.createElement('span'), d = document.createElement('small');
+      b.type = 'button'; b.setAttribute('aria-pressed', p === chosen ? 'true' : 'false');
+      n.textContent = p.name; a.textContent = line(p); d.textContent = far(p);
+      text.append(n); if (a.textContent) text.append(a);
+      b.append(text, d); b.addEventListener('click', function () { choose(p); (matchMedia('(min-width:768px)').matches ? bar : li).scrollIntoView({ block: 'nearest' }); }); li.append(b);
+      return li;
+    }));
+    more.hidden = shown >= items.length; more.textContent = MORE; failed = false;
+    map.list(items.slice(0, shown), mode() === 'charger' ? 'bolt' : 'pin');
+  }
+  function show(next, title, text) {
+    choose(null); items = next; shown = Math.min(FEW, items.length); last = null;
+    head.textContent = title || ''; head.hidden = !title || !items.length; said.textContent = text || '';
+    draw();
+  }
+  function mode() { return $('[name="nv-mode"]:checked').value; }
+  function mine() { show(MINE, es ? 'Tus sitios' : 'Your places', MINE.length ? '' : CAR ? (es ? 'Los resultados más cercanos al coche salen primero.' : 'Results near the car come first.') : ''); }
+  // a later question makes the answer to an earlier one worthless
+  function ask(path, wrong, then) {
+    var mark = ++turn;
+    fetch(path, { signal: AbortSignal.timeout(45000) }).then(function (r) { return r.ok ? r.json() : r.json().catch(function () { return {}; }).then(function (d) { throw new Error(wrong(d)); }); })
+      .then(function (d) { if (mark === turn) then(d); }).catch(function (e) { if (mark !== turn) return; show([], '', thWhy(e)); if (mode() === 'charger') { failed = true; more.hidden = false; more.textContent = es ? 'Reintentar' : 'Try again'; } });
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = q.value.trim();
+    if (!text) { ++turn; mine(); return q.focus(); }
+    if (matchMedia('(pointer:coarse)').matches) q.blur();      // the phone's keyboard would cover the results
+    if (text === last) return;
+    show([], '', es ? 'Buscando…' : 'Searching…'); last = text;
+    ask('api/nav/places?' + new URLSearchParams({ q: text }), function () { return es ? 'La búsqueda no funciona ahora. Inténtalo dentro de un momento.' : 'The search is not working right now. Try again in a moment.'; }, function (d) {
+      show(d.places, es ? 'Resultados' : 'Results', d.places.length ? '' : es ? 'No encuentro ese sitio. Prueba a añadir la ciudad.' : 'Nothing found. Try adding the city.');
+    });
+  });
+  // what is sent is what is written: editing the text drops what the old one found
+  q.addEventListener('input', function () { ++turn; if (q.value.trim()) show([], '', ''); else mine(); });
+
+  function chargers() {
+    var who = op.value, name = op.selectedOptions[0].textContent, near = es ? 'Cerca del coche' : 'Near the car';
+    function put(found, widened) {
+      show(found, near, found.length ? '' : who ? (es ? 'Ningún punto de ' + name + ' a menos de 10 km del coche.' : 'No ' + name + ' point within 10 km of the car.') : es ? 'No hay puntos de carga a menos de 10 km del coche.' : 'No charging points within 10 km of the car.');
+    }
+    if (kept[who]) { ++turn; return put(kept[who]); }
+    show([], '', es ? 'Buscando cargadores cerca del coche…' : 'Looking for chargers near the car…');
+    ask('api/nav/chargers?' + new URLSearchParams({ radius: 10000, n: 25, q: who }), function (d) {
+      return d.error === 'no_position' ? (es ? 'Todavía no se sabe dónde está el coche.' : 'The car position is not known yet.') : es ? 'La lista de cargadores no responde ahora. Inténtalo dentro de un momento.' : 'The list of chargers is not answering. Try again in a moment.';
+    }, function (d) { kept[who] = d.chargers.map(charger); put(kept[who]); });
+  }
+  function turnTo() {
+    var c = mode() === 'charger';
+    form.hidden = c; net.hidden = !c;
+    if (typeof lmKeepInAddress === 'function') lmKeepInAddress('view', c ? 'chargers' : '');
+    if (c) return chargers();
+    ++turn; if (q.value.trim()) { last = null; form.requestSubmit(); } else mine();
+  }
+  document.querySelectorAll('[name="nv-mode"]').forEach(function (r) { r.addEventListener('change', turnTo); });
+  op.addEventListener('change', chargers);
+  more.addEventListener('click', function () { if (failed) return chargers(); var at = shown; shown = items.length; draw(); list.querySelectorAll('button')[at].focus(); });
+
+  // ── sending. Mate answers 200 also when it failed: only its own "sent" counts, and "no answer from the car" is neither
+  function short(name) { if (name.length <= 30) return name; var cut = name.slice(0, 31).lastIndexOf(' '); return name.slice(0, cut > 12 ? cut : 30).replace(/[\s,.-]+$/, ''); }
+  function result(html) {
+    var body = new DOMParser().parseFromString(html, 'text/html').body, text = body.textContent.replace(/[^\p{L}\p{N}¿¡"'(]*/u, '').trim();
+    return text.indexOf(SENT) >= 0 ? { ok: true } : text.indexOf(UNSURE) >= 0 ? { unsure: true, text: es ? 'Enviado, pero el coche no lo ha confirmado. Mira su pantalla antes de enviarlo otra vez.' : 'Sent, but the car has not confirmed it. Look at its screen before sending it again.' } : { text: text || (es ? 'No se ha podido enviar. Inténtalo otra vez.' : 'It could not be sent. Try again.') };
+  }
+  send.addEventListener('click', function () {
+    if (!chosen || sending) return;
+    var p = chosen, again = send.classList.contains('again');
+    sending = true; told.textContent = ''; told.className = ''; face();
+    fetch('api/nav/send', { method: 'POST', body: new URLSearchParams({ lat: p.lat, lon: p.lon, name: short(p.name), address: [p.name, p.address].filter(Boolean).join(', ') }), signal: AbortSignal.timeout(90000) })
+      .then(function (r) { if (!r.ok) throw new Error(es ? 'No se ha podido enviar. Inténtalo otra vez.' : 'It could not be sent. Try again.'); return r.text(); }).then(result)
+      .catch(function (e) { return { unsure: e.name === 'TimeoutError', text: e.name === 'TimeoutError' ? (es ? 'No ha llegado respuesta. Mira la pantalla del coche antes de enviarlo otra vez.' : 'No answer came. Look at the car screen before sending it again.') : thWhy(e) }; })
+      .then(function (r) {
+        sending = false;
+        var same = chosen === p, text = r.ok ? (es ? 'Enviado al coche' : 'Sent to the car') + (same ? '' : ': ' + p.name) : (same ? '' : p.name + ': ') + r.text;
+        face(same && (r.ok || r.unsure || again));
+        if (bar.hidden) return thSay(text);
+        told.textContent = text; told.className = r.ok ? 'ok' : r.unsure ? '' : 'bad';
+      });
+  });
+  if (new URLSearchParams(location.search).get('view') === 'chargers') $('[name="nv-mode"][value="charger"]').checked = true;
+  turnTo();
+});
+</script>
+{% endblock %}

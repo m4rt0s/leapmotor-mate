@@ -1,0 +1,40 @@
+{# Theme: the car's own six weeks. `pc` is the figure, `cr` the week by week; each comes from its own route. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% if cr is not defined %}
+{% if pc and (pc.elec_kwh_100km or pc.fuel_l_100km) %}
+<div class="ch-hero">
+  <strong>{{ eff_val(pc.elec_kwh_100km)|dec(1) }}<small> {{ eff_unit() }}</small></strong>
+  {% if pc.fuel_l_100km %}<span>+ {{ pc.fuel_l_100km|dec(1) }} L/100 km</span>{% endif %}
+  <span>{{ 'Lo que mide el propio coche, igual que en su aplicación' if es else 'As the car itself measures it, the same as in its app' }}</span>
+</div>
+{% else %}<p class="rp-no">{{ 'El coche no ha dado su consumo.' if es else 'The car has not given its figure.' }} <button type="button" data-again>{{ 'Reintentar' if es else 'Try again' }}</button></p>{% endif %}
+{% else %}
+{% set weeks = cr.weeks if cr and cr.weeks else [] %}
+{% set seen = weeks|selectattr('ec')|list %}
+{% if seen|length > 1 %}
+{% set v = namespace(x=[]) %}{% for w in weeks %}{% set v.x = v.x + [{'d': w.start or '', 'e': eff_val(w.ec) if w.ec else none}] %}{% endfor %}
+<figure class="rp-days sk-weeks">
+  <figcaption><h3>{{ 'Semana a semana' if es else 'Week by week' }} ({{ eff_unit() }})</h3><output aria-live="polite"></output></figcaption>
+  <div class="plot" tabindex="0" role="group" aria-label="{{ 'Consumo de cada semana. Con las flechas pasas de una a otra.' if es else 'Use each week. Use the arrow keys to move between weeks.' }}"></div>
+</figure>
+<script>
+(function () {
+  const es = {{ 'true' if es else 'false' }}, weeks = {{ v.x|tojson }}, box = document.querySelector('.sk-weeks'), plot = box.querySelector('.plot');
+  const num = function (n, d) { return n.toLocaleString(es ? 'es-ES' : 'en', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+  const top = Math.ceil(Math.max.apply(null, weeks.map(function (w) { return w.e || 0; })) / 10) * 10;
+  plot.innerHTML = [top, top / 2, 0].map(function (n) { return '<span class="y" style="bottom:' + n / top * 100 + '%">' + n + '</span>'; }).join('') +
+    '<div class="bars" aria-hidden="true">' + weeks.map(function (w, i) { return '<i><b style="height:' + (w.e || 0) / top * 100 + '%"></b>' + (w.d && i % 2 === (weeks.length + 1) % 2 ? '<em>' + thDay(w.d) + '</em>' : '') + '</i>'; }).join('') + '</div>';
+  let last = weeks.length - 1;
+  while (weeks[last].e == null) last--;
+  thRead(box, {
+    marks: plot.querySelectorAll('.bars > i'),
+    near: function (x) { return Math.min(weeks.length - 1, Math.floor(x * weeks.length)); },
+    say: function (i) {
+      const w = weeks[i < 0 ? last : i];
+      return (es ? 'Semana del ' : 'Week of ') + thDay(w.d) + ': ' + (w.e == null ? (es ? 'sin datos' : 'no figures') : num(w.e, 1));
+    }
+  });
+})();
+</script>
+{% elif cr %}<p class="sk-note">{{ 'Con dos semanas de datos saldrá aquí la evolución.' if es else 'The week-by-week chart shows from two weeks of figures.' }}</p>{% endif %}
+{% endif %}

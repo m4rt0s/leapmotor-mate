@@ -1,0 +1,41 @@
+{# Theme: Charges, "Now". One card read top to bottom: the battery and its limit, then what it is doing if anything,
+   the cable, and the chart folded away. The ids are Mate's: its polls and its reload at the end of a charge go by them. #}
+{% set es = t('charges_title') == 'Cargas' %}
+<h2 class="section">{{ 'Ahora' if es else 'Now' }}</h2>
+<section id="ch-now" class="cn">
+  <div id="battery-card-panel" hx-get="api/battery-card" hx-trigger="every 30s" hx-swap="innerHTML">{% include "partials/battery_card.html" %}</div>
+  <div id="cl-card">{% include "partials/theme_charge_limit.html" %}</div>
+  <div id="charging-live-panel" hx-get="api/charging-live" hx-trigger="every 30s" hx-swap="innerHTML">{% include "partials/charging_live.html" %}</div>
+  {% if unlock_charger_shown %}
+  <div class="cn-cable">
+    <p><b>{{ t('btn_unlock_charger') }}</b><span>{{ 'Suelta el cable de la toma del coche' if es else 'Lets go of the cable at the car' }}</span></p>
+    <button type="button" hx-post="api/command/unlock_charger" hx-swap="none" hx-disabled-elt="this" hx-confirm="{{ t('unlock_charger_confirm') }}"
+            hx-on::before-request="cnCable()" hx-on::after-request="cnCable(event.detail.xhr)">{{ t('btn_unlock_cable') }}</button>
+    <span id="uc-result" role="status"></span>
+  </div>
+  {% endif %}
+  {# outside the panel that is swapped, so it stays open through a refresh; its chart is drawn when opened (theme.js) #}
+  <details class="cn-chart">
+    <summary>{{ 'Gráfica de esta carga' if es else 'This charge as a chart' }}</summary>
+    <div id="charging-chart-panel" hx-get="api/charging-chart" hx-trigger="every 30s" hx-swap="innerHTML settle:0ms"
+         hx-on::before-swap="if (event.detail.shouldSwap) this.querySelectorAll('[id^=pc-]').forEach(function (e) { if (e._c) e._c.destroy(); })">{% include "partials/charging_chart.html" %}</div>
+  </details>
+</section>
+<script>
+['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
+  const row = document.querySelector('.cn-cable');
+  if (row) row.addEventListener(name, function (e) { e.stopPropagation(); });
+});
+// what the car answered to the cable, in words, here and not in Mate's strip; a failure never says the cable is still held, as nobody knows
+function cnCable(xhr) {
+  const out = document.getElementById('uc-result'), es = {{ 'true' if es else 'false' }};
+  if (!xhr) { out.textContent = es ? 'Enviando…' : 'Sending…'; return; }
+  const box = document.createElement('div');
+  box.innerHTML = xhr.response || '';
+  out.textContent = box.querySelector('[data-ok]') ? (es ? 'Cable liberado.' : 'Cable released.')
+    : box.querySelector('[data-slow]') ? (es ? 'Enviado. El coche puede tardar un momento.' : 'Sent. The car may take a moment.')
+    : box.querySelector('[data-warn]') ? box.textContent.replace(/[^\p{L}\p{N}\p{P}\s]/gu, '').trim().replace(/^Not sent — retry in (\d+)s$/, es ? 'Sin enviar. Prueba otra vez en $1 s.' : 'Not sent. Try again in $1 s.')
+    : /code 40\b/.test(box.textContent) ? (es ? 'Este coche no admite esta orden a distancia.' : 'This car does not take this command remotely.')
+    : (es ? 'No se ha podido confirmar. Mira el cable antes de volver a intentarlo.' : 'It could not be confirmed. Check the cable before trying again.');
+}
+</script>

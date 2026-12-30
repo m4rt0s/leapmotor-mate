@@ -1,0 +1,59 @@
+{# Theme: Maintenance, everything under the menu (partials/maintenance_content.html). Mate sends it back after each change. #}
+{% set es = m.log_btn == 'Registrar' %}
+{% macro n(v) %}{{ '{:,}'.format((v or 0)|float|round|int).replace(',', '.' if es else ',') }} {{ dist_unit }}{% endmacro %}
+<header class="ov-title mt-title">
+  <h1>{{ m.title }}</h1>
+  {% if maint.has_pack %}
+  <p>{% if maint.current_km_input is not none %}{{ n(maint.current_km_input) }}{{ '' if maint.baseline_explicit and es else '. ' }}{% endif %}
+    {%- if maint.baseline_explicit %}{% if es %}{{ ', entregado el ' if maint.current_km_input is not none else 'Entregado el ' }}{{ (maint.baseline_date|localdate).lstrip('0') }} con {{ n(maint.baseline_km_input) }}{% else %}{{ m.baseline_set }}: {{ (maint.baseline_date|localdate).lstrip('0') }}, {{ n(maint.baseline_km_input) }}{% endif %}
+    {%- else %}{{ 'Falta la fecha de entrega: sin ella los plazos son aproximados.' if es else m.baseline_hint }}{% endif %}
+    <button type="button" class="mt-link" data-open="mt-base">{{ ('Editar' if es else m.baseline_edit) if maint.baseline_explicit else ('Añadir' if es else t('registry_add')) }}</button></p>
+  {% endif %}
+</header>
+{% if visit_error or registry_error %}<p class="mt-error" role="alert">{{ t(visit_error or registry_error) }}</p>{% endif %}
+
+{% if tyres %}
+<section class="card mt-card">
+  <div class="mt-head"><h2>{{ t('tyre_set_winter') if tyres.current == 'winter' else t('tyre_set_summer') }}</h2><button type="button" class="mt-add" data-open="mt-tyre">{{ 'Km anteriores' if es else t('tyre_prior_title') }}</button></div>
+  <p>{{ t('tyre_on_now').replace('{d}', tyres.since_disp.lstrip('0')) }}{% if not tyres.data_from %}. {{ t('tyre_no_odometer') }}{% endif %}</p>
+  {% if tyres.data_from or tyres.winter_disp or tyres.summer_disp %}
+  <dl class="rp-figures">
+    <div><dt>{{ t('tyre_this_season') }}</dt><dd>{{ tyres.season_disp or '—' }}</dd></div>
+    <div><dt>{{ 'Los de invierno' if es else t('tyre_set_winter') }}</dt><dd>{{ tyres.winter_disp or '—' }}</dd></div>
+    <div><dt>{{ 'Los de verano' if es else t('tyre_set_summer') }}</dt><dd>{{ tyres.summer_disp or '—' }}</dd></div>
+  </dl>{% endif %}
+  {% if tyres.data_from %}<p>{{ t('tyre_count_from').replace('{d}', tyres.data_from_disp.lstrip('0')) }}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if not maint.has_pack %}
+<section class="card mt-card"><h2>{{ m.no_pack_title }}</h2><p>{{ m.no_pack_body }}</p></section>
+{% else %}
+{% if not maint.verified %}<p class="mt-note">{{ m.provisional }}</p>{% endif %}
+{% include 'partials/theme_maint.html' %}
+{% endif %}
+
+<section class="card mt-card" id="mt-hist">
+  <div class="mt-head"><h2>{{ 'Historial' if es else t('registry_title') }}</h2><button type="button" class="mt-add" data-open="mt-event">{{ t('registry_add') }}</button></div>
+  {% if registry %}
+  <ul class="mt-hist">
+    {% for e in registry %}
+    {% set only = e.item_labels[0].partition(' — ')[0] if e.item_labels and e.item_labels|length == 1 else '' %}
+    <li>
+      <div>
+        <b>{{ only or t('event_' ~ e.kind) }}</b>
+        <span>{{ e.date_disp.lstrip('0') }}{% if e.km_disp %}, {{ e.km_disp }}{% endif %}</span>
+        {% if e.note %}<span class="note">{{ e.note }}</span>{% endif %}
+        {% if e.item_labels and not only %}<details><summary>{{ e.item_labels|length }} {{ 'trabajos' if es else 'jobs' }}</summary><p>{% for l in e.item_labels %}{{ l.partition(' — ')[0] }}{% if not loop.last %}, {% endif %}{% endfor %}</p></details>{% endif %}
+      </div>
+      {% if e.cost is not none %}<strong>{{ e.cost|money }}</strong>{% endif %}
+      <form hx-post="api/maintenance/event/delete" hx-target="#maint-content" hx-swap="innerHTML" hx-confirm="{{ t('visit_delete_confirm') if e.kind == 'service' else ('¿Eliminar esta entrada del historial?' if es else 'Delete this entry?') }}">
+        <input type="hidden" name="id" value="{{ e.id }}">
+        <button aria-label="{{ t('registry_delete') }}: {{ only or t('event_' ~ e.kind) }}, {{ e.date_disp }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p>{{ 'Aquí saldrán las revisiones que registres, y las averías o cambios de ruedas que añadas.' if es else t('registry_empty') }}</p>{% endif %}
+</section>
+<script type="application/json" id="mt-now">{{ {'date': maint.baseline_date or today, 'km': maint.baseline_km_input or 0, 'winter': tyres.prior_winter_input if tyres else 0, 'summer': tyres.prior_summer_input if tyres else 0}|tojson }}</script>

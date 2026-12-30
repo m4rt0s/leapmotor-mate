@@ -1,0 +1,16 @@
+{# Theme: what the car's own metering says about the month, dropped into the report by id. No answer, no change:
+   Mate's own sums are already there. When the cloud is far short of Mate's trips, those stay and only the split says so. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% if eb and eb.total_kwh %}
+{% set short = eb.cloud_short %}
+{% set avg, used = (eb.local_avg_kwh100, eb.local_kwh) if short else (eb.avg_kwh100, eb.total_kwh) %}
+{% if avg %}<dd id="rp-avg" hx-swap-oob="true">{{ eff_val(avg)|dec(1) }}<small>{{ eff_unit() }}</small></dd>{% endif %}
+{% if used %}<dd id="rp-used" hx-swap-oob="true">{{ used|dec(1) }}<small>kWh</small></dd>{% endif %}
+<div id="rp-split" class="rp-split" hx-swap-oob="true">
+  <h3>{{ 'En qué se ha ido la energía' if es else t('energy_distribution') }}</h3>
+  {% set parts = [(t('eb_driving'), eb.driving_pct, eb.driving_kwh, '#1fa892'), (t('eb_ac'), eb.ac_pct, eb.ac_kwh, '#4a8fe7'), (t('eb_other'), eb.other_pct, eb.other_kwh, '#c98a10')] %}
+  <div class="ch-bar" aria-hidden="true">{% for p in parts if p[1] %}<i style="flex:{{ p[1] }};background:{{ p[3] }}"></i>{% endfor %}</div>
+  <ul>{% for p in parts %}<li><i style="background:{{ p[3] }}"></i><span>{{ p[0] }}</span><span>{{ p[2]|dec(1) }} kWh</span><b>{{ p[1]|dec(1) }}&nbsp;%</b></li>{% endfor %}</ul>
+  <p>{% if short %}{{ t('ec_cloud_short_split').format(local=eb.local_kwh|float|dec(1)) }}{% else %}{{ 'Solo cuenta lo gastado conduciendo.' if es else t('ec_note') }}{% endif %}</p>
+</div>
+{% endif %}

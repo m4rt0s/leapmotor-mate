@@ -1,0 +1,15 @@
+{# Under the car: what it is doing, in words. The energy itself is drawn on the battery bar. #}
+{% set es = t('charges_title') == 'Cargas' %}
+<div class="hs-charge">
+{% if charging %}
+  {% set finish = charge_finish(status) %}
+  <p class="hs-now">{{ state_label(status) }}{% if status.charge_power_kw %} {{ 'a' if es else 'at' }} {{ status.charge_power_kw|dec(1) }} <small>kW</small>{% endif %}</p>
+  {% if status.remaining_charge_min or finish %}
+  <p>{% if status.remaining_charge_min %}{% if es %}Quedan {{ fmt_dur(status.remaining_charge_min) }}{% if charge_limit %} hasta el {{ charge_limit }} %{% endif %}{% else %}{{ fmt_dur(status.remaining_charge_min) }}{% if charge_limit %} {{ t('hero_to_full').format(pct=charge_limit) }}{% endif %}{% endif %}{% endif %}{% if finish %}{{ ', ' if status.remaining_charge_min }}{{ 'fin aprox. ' ~ finish if es else t('charge_ends_at').format(time=finish) }}{% endif %}</p>
+  {% endif %}
+{% else %}
+  <p class="hs-now idle">{{ t('state_plugged') }}</p>
+  <p>{{ t('state_charge_complete') if status.charge_completed else t('not_charging') }}</p>
+  {% if sched_window %}<p>{{ t('hero_charge_window').format(window=sched_window) }}</p>{% endif %}
+{% endif %}
+</div>

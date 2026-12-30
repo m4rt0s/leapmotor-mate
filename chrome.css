@@ -1,0 +1,37 @@
+/* ── Sidebar: theme choice and folding to icons ── */
+.side-tools { display:flex; align-items:center; gap:.5rem; padding:.5rem .75rem; }
+.side-theme { display:flex; flex:1; gap:2px; padding:3px; border-radius:999px; background:var(--surface); }
+.side-tools button { display:grid; place-items:center; min-height:2rem; border-radius:999px; color:var(--muted); }
+.side-theme button { flex:1; }
+.side-theme button[aria-pressed="true"] { background:var(--raised); color:var(--text); }
+.side-fold { width:2.25rem; flex:none; }
+.side-tools svg { width:1rem; height:1rem; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+@media (max-width:767px) { .side-fold { display:none !important; } .side-tools button { min-height:2.75rem; } }
+@media (min-width:768px) {
+  html.side-min body #sidebar { width:4.5rem !important; min-width:4.5rem; }
+  html.side-min body #sidebar nav { padding-left:.625rem; padding-right:.625rem; }
+  html.side-min body #sidebar .nav-link { justify-content:center; gap:0; padding:.625rem 0; font-size:0; }
+  html.side-min body #sidebar .group { font-size:0; height:1px; padding:0; margin:.625rem .5rem; background:var(--line); }
+  html.side-min body #sidebar > .hidden.border-b { padding:1.25rem 0; }
+  html.side-min body #sidebar > .hidden.border-b > div:first-child { justify-content:center; }
+  html.side-min body #sidebar > .hidden.border-b > div:first-child > :not(a), html.side-min body #sidebar > .hidden.border-b a > span, html.side-min body #sidebar > .hidden.border-b > div:not(:first-child) { display:none; }
+  html.side-min body .side-tools { flex-direction:column; padding:.5rem 0; }
+  html.side-min body .side-theme { flex:none; background:transparent; padding:0; }
+  html.side-min body .side-theme button { width:2.25rem; }
+  html.side-min body .side-theme button[aria-pressed="false"] { display:none; }
+  html.side-min body .side-fold svg { transform:scaleX(-1); }
+}
+@media (min-width:768px) {
+  html.side-min body #sidebar nav { scrollbar-width:none; }
+  html.side-min body #sidebar .nav-link > span:not(:first-child) { display:none; }
+  html.side-min body #sidebar > .hidden.border-b > div:first-child > a[href^="http"] { display:none; }
+}
+/* The name stays on one line; the version and its badges wrap under it when there is no room */
+html body aside div:has(> a > img[src$="mate-icon.svg"]) { flex-wrap:wrap; row-gap:.125rem; }
+html:not(.side-min) body aside a:has(> img[src$="mate-icon.svg"]) { white-space:nowrap; flex-basis:100%; }
+/* Phone top bar: menu and refresh on the left, where the drawer opens from; the name after them */
+@media (max-width:767px) {
+  html body header:has(#mobile-menu-btn) { justify-content:flex-start; gap:.5rem; padding-left:.5rem; }
+  html body header > div:has(> #mobile-menu-btn) { order:-1; flex-direction:row-reverse; flex-shrink:0; }
+}
+html body #sidebar .drawer-brand { flex-wrap:wrap; row-gap:.125rem; min-width:0; }

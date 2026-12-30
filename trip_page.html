@@ -1,0 +1,228 @@
+{# Theme: one trip on its own page, made like a charge's: where, how much, how, and one form to edit it.
+   Electric cars only: with a generator on board Mate's own page stays (main.py, trip_detail). #}
+{% extends "base.html" %}
+{% block autorefresh %}0{% endblock %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% block title %}{{ 'Trayecto' if es else 'Trip' }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{# Each link onwards carries this page's address, so every "‹" leads back one step #}
+{% set back_q = '?back=' ~ back_link.href|urlencode if back_link else '' %}
+{% set here = 'trips/' ~ trip.id ~ back_q %}
+{% set has_route = trip.positions and trip.positions|length > 1 %}
+{% set day = trip.started_at | localdate if trip.started_at else '' %}
+{% set hours = (trip.started_at[11:16] ~ (' – ' ~ trip.ended_at|end_time(trip.started_at) if trip.ended_at else '')) if trip.started_at else '' %}
+{% set unnamed = place_ends|selectattr('fix')|rejectattr('label')|list if place_ends else [] %}
+{% set kwh = trip.energy_kwh if trip.energy_kwh is not none else none %}
+{% set soc = trip.start_soc is not none and trip.end_soc is not none %}
+{% set w = trip.weather %}
+{% macro fig(label, value, unit='') %}<div><dt>{{ label }}</dt><dd>{{ value }}{% if unit %}<small> {{ unit }}</small>{% endif %}</dd></div>{% endmacro %}
+{% macro row(label, value) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endmacro %}
+<div id="ch-page" class="tr-page">
+  <nav class="ch-nav">
+    {% if back_link %}<a href="{{ back_link.href }}">‹ {{ t(back_link.label)|replace('← ', '') }}</a>
+    {% else %}<a href="trips?highlight={{ trip.id }}">‹ {{ t('nav_trips') }}</a>{% endif %}
+    <span>
+      {% if prev_trip_id %}<a href="trips/{{ prev_trip_id }}{{ back_q }}">‹ {{ 'Anterior' if es else 'Previous' }}</a>{% endif %}
+      {% if next_trip_id %}<a href="trips/{{ next_trip_id }}{{ back_q }}">{{ 'Siguiente' if es else 'Next' }} ›</a>{% endif %}
+    </span>
+  </nav>
+  <header>
+    <div class="ch-title">
+      <h1>{{ trip.end_place or day or ('Trayecto' if es else 'Trip') }}</h1>
+      <button type="button" class="ch-open"><i class="mi mi-edit" aria-hidden="true"></i>{{ 'Editar' if es else 'Edit' }}</button>
+    </div>
+    <p class="ch-meta">
+      {% if trip.start_place %}<span>{{ 'Desde' if es else 'From' }} {{ trip.start_place }}</span>{% endif %}
+      <span>{% if trip.end_place and day %}{{ day }}, {% endif %}{{ hours }}</span>
+      {% if unnamed %}<button type="button" class="tr-find">{{ 'Buscar la dirección' if es else 'Look up the address' }}</button>{% endif %}
+    </p>
+    <p id="tr-place" class="tr-note" role="status"></p>
+    {% if trip.reconstructed %}<p class="tr-note">{{ t('trip_reconstructed_hint') }}</p>
+    {% elif not has_route %}<p class="tr-note">{% if trip.is_cloud %}{{ 'Viene del historial de Leapmotor, que no guarda el recorrido.' if es else 'It comes from the Leapmotor history, which keeps no route.' }}{% else %}{{ 'No hay puntos GPS suficientes para dibujar el recorrido.' if es else t('not_enough_gps') }}{% endif %}</p>{% endif %}
+  </header>
+
+  {% if has_route %}<div id="tr-map" class="ch-map" role="region" aria-label="{{ 'Mapa del trayecto' if es else 'Map of the trip' }}"></div>{% endif %}
+
+  <dl class="ch-main">
+    {{ fig(t('distance'), dist_val(trip.distance_km or 0)|dec(1), dist_unit()) }}
+    {% if trip.duration_min is not none %}{{ fig(t('duration'), fmt_dur(trip.duration_min)) }}{% endif %}
+    {% if trip.efficiency_kwh_100km is not none %}{{ fig('Consumo medio' if es else 'Average use', eff_val(trip.efficiency_kwh_100km)|dec(1), eff_unit()) }}{% endif %}
+    {% if trip.battery_net_kwh is not none and not trip.energy_source %}{{ fig(t('battery_net'), trip.battery_net_kwh|dec(1), 'kWh') }}
+    {% elif kwh is not none %}{{ fig('Energía' if es else 'Energy', kwh|dec(1), 'kWh') }}{% endif %}
+  </dl>
+  {% if trip.ec_pending %}<p class="tr-note">{{ t('ec_provisional') }}</p>{% endif %}
+
+  {% if soc %}
+  {% set low, high = [trip.start_soc, trip.end_soc]|min, [trip.start_soc, trip.end_soc]|max %}
+  <div class="ch-soc tr-soc">
+    <div class="track"><i style="width:{{ low }}%"></i><i class="used" style="left:{{ low }}%;width:{{ high - low }}%"></i></div>
+    <div class="ends"><span>0 %</span><strong>{{ trip.start_soc|dec(1) }} → {{ trip.end_soc|dec(1) }} %</strong><span>100 %</span></div>
+  </div>
+  {% endif %}
+
+  {% if trip.max_speed_kmh is not none or trip.max_power_kw is not none or trip.regen_kwh or trip.cost_total %}
+  <dl class="ch-more">
+    {% if trip.max_speed_kmh is not none %}{{ fig(t('max_speed'), speed_val(trip.max_speed_kmh)|dec(0), speed_unit()) }}{% endif %}
+    {% if trip.max_power_kw is not none %}{{ fig(t('max_power'), trip.max_power_kw|dec(0), 'kW') }}{% endif %}
+    {% if trip.regen_kwh %}{{ fig('Energía recuperada' if es else 'Energy recovered', trip.regen_kwh|dec(1), 'kWh') }}{% endif %}
+    {% if trip.cost_total %}{{ fig('Coste' if es else 'Cost', trip.cost_total|money) }}
+    {% elif trip.avg_speed_kmh is not none %}{{ fig(t('avg_speed'), speed_val(trip.avg_speed_kmh)|dec(0), speed_unit()) }}{% endif %}
+  </dl>
+  {% endif %}
+
+  {% if trip.note %}<p class="ch-said">{{ trip.note }}</p>{% endif %}
+  {% for s in trip.additional_segment_notes or [] %}<p class="ch-said"><small>{{ s.started_at[11:16] }} – {{ s.ended_at|end_time(s.started_at) }}</small>
+{{ s.note }}</p>{% endfor %}
+  {% set tags = [] %}
+  {% if trip.drive_mode %}{% set _ = tags.append((t('drive_mode'), t('mode_' ~ trip.drive_mode))) %}{% endif %}
+  {% if trip.one_pedal is not none %}{% set _ = tags.append((t('one_pedal'), t('opt_on') if trip.one_pedal else t('opt_off'))) %}{% endif %}
+  {% if trip.classification %}{% set _ = tags.append((t('trip_class'), t('trip_class_' ~ trip.classification))) %}{% endif %}
+  {% if trip.purpose %}{% set _ = tags.append((t('trip_purpose'), trip.purpose)) %}{% endif %}
+  {% if trip.business_partner %}{% set _ = tags.append((t('trip_partner'), trip.business_partner)) %}{% endif %}
+  {% if tags %}<p class="tr-tags">{% for k, v in tags %}<span>{{ k }}: <b>{{ v }}</b></span>{% endfor %}</p>{% endif %}
+
+  {% if has_route %}<div class="tr-charts">{% with points_js='trPoints', pauses=trip.merge_pauses %}
+  <script>var trPoints = {{ trip.positions | tojson }};</script>
+  {% include "partials/trip_profile_chart.html" %}{% endwith %}</div>{% endif %}
+
+  {% set parts = [(t('eb_driving'), trip.ec_driving or 0, '#1fa892'), (t('eb_ac'), trip.ec_ac or 0, '#4a8fe7'), (t('eb_other'), trip.ec_other or 0, '#c98a10')] %}
+  {% set whole = parts|sum(attribute=1) %}
+  {% if trip.ec_stable and whole > 0 %}
+  <section class="tr-card rp-split">
+    <h2>{{ 'En qué se ha ido la energía' if es else t('ec_breakdown_title') }}</h2>
+    <div class="ch-bar" aria-hidden="true">{% for p in parts if p[1] %}<i style="flex:{{ p[1] }};background:{{ p[2] }}"></i>{% endfor %}</div>
+    <ul>{% for p in parts %}<li><i style="background:{{ p[2] }}"></i><span>{{ p[0] }}</span><span>{{ p[1]|dec(1) }} kWh</span><b>{{ (p[1] / whole * 100)|dec(0) }}&nbsp;%</b></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  <details class="tr-card tr-more">
+    <summary>{{ 'Más datos' if es else 'More data' }}</summary>
+    <dl class="tr-rows">
+      {% if trip.driving_min is not none %}{{ row('En movimiento' if es else 'Moving', fmt_dur(trip.driving_min)) }}
+      {% if trip.stopped_min %}{{ row('Parado' if es else 'Stopped', fmt_dur(trip.stopped_min)) }}{% endif %}
+      {% if (trip.unknown_min or 0) >= 1 %}{{ row('Sin datos del coche' if es else 'No data from the car', fmt_dur(trip.unknown_min)) }}{% endif %}{% endif %}
+      {% if trip.cost_total and trip.avg_speed_kmh is not none %}{{ row(t('avg_speed'), trip.avg_speed_kmh|speed(0)) }}{% endif %}
+      {% if trip.median_speed_kmh is not none %}{{ row('Velocidad mediana' if es else 'Median speed', trip.median_speed_kmh|speed(0)) }}{% endif %}
+      {% if trip.max_regen_kw is not none %}{{ row(t('max_regen'), trip.max_regen_kw|dec(0) ~ ' kW') }}{% endif %}
+      {% if trip.energy_split %}{{ row('Consumo en movimiento' if es else 'Use while moving', eff_val(trip.energy_split.driving_kwh_100km)|dec(1) ~ ' ' ~ eff_unit()) }}
+      {{ row('Gastado con el coche parado' if es else 'Used while stopped', trip.energy_split.parked_kwh|dec(1) ~ ' kWh') }}{% endif %}
+      {% if trip.elevation_gain_m is not none %}{{ row('Subida' if es else 'Climb', trip.elevation_gain_m|elev(0)) }}{{ row('Bajada' if es else 'Descent', trip.elevation_loss_m|elev(0)) }}{% endif %}
+      {% if trip.outside_temp_max_c is not none %}{{ row(t('outside_temp'), trip.outside_temp_min_c|temp_range(trip.outside_temp_max_c, 1)) }}{% endif %}
+      {% if trip.battery_temp_max_c is not none %}{{ row('Temperatura de la batería' if es else t('battery_temp'), trip.battery_temp_min_c|temp_range(trip.battery_temp_max_c, 0)) }}{% endif %}
+      {% if w and w.group %}{{ row(t('trip_weather'), t('weather_' ~ w.group) ~ ((', ' ~ w.precip_mm|dec(1) ~ ' mm/h') if w.precip_mm and w.precip_mm >= 0.1 else '')) }}{% endif %}
+      {% if w and w.wind_kmh is not none %}{{ row(t('trip_wind'), (t('compass_' ~ w.compass) ~ ' ' if w.wind_dir_deg is not none else '') ~ w.wind_kmh|speed(0) ~ ((', ' ~ t('trip_wind_gusts') ~ ' ' ~ w.gust_kmh|speed(0)) if w.gust_kmh is not none else '')) }}{% endif %}
+      {% if w and w.headwind_kmh is not none and (w.headwind_kmh >= 1 or w.headwind_kmh <= -1) %}{{ row(('Viento en contra' if w.headwind_kmh > 0 else 'Viento a favor') if es else ('Headwind' if w.headwind_kmh > 0 else 'Tailwind'), w.headwind_kmh|abs|speed(0)) }}{% endif %}
+      {% if trip.end_odometer_km %}{{ row(t('odometer') ~ (' al llegar' if es else ' on arrival'), trip.end_odometer_km|dist(0)) }}{% endif %}
+      {% if trip.cost_total and trip.distance_km %}{{ row(('Coste por ' if es else 'Cost per ') ~ dist100_unit(), cost100_val(trip.cost_total / trip.distance_km * 100)|money) }}{% endif %}
+      {% if trip.cost_total and trip.cost_per_kwh %}{{ row('Precio de la energía' if es else 'Energy price', trip.cost_per_kwh|price3 ~ ' ' ~ currency.symbol ~ '/kWh') }}{% endif %}
+      {% if trip.energy_source %}{{ row('Origen de la energía' if es else 'Energy figure from', t('trip_energy_source_' ~ trip.energy_source)) }}{% endif %}
+      {% if has_route %}{{ row(t('gps_points'), trip.positions|length) }}{% endif %}
+    </dl>
+    <div id="tr-more-charts"></div>
+    {% set convert = not trip.ec_stable and trip.distance_km %}
+    {% set revert = trip.ec_stable and not trip.reconstructed and trip.efficiency_soc is not none %}
+    {% set climb = not trip.elevation_profile_available and trip.distance_km %}
+    {% if convert or revert or climb %}
+    <div class="tr-do">
+      {% if convert %}<button type="button" hx-post="api/trips/{{ trip.id }}/convert-ec" hx-target="#tr-said" hx-swap="innerHTML" hx-disabled-elt="this">{{ 'Usar el consumo oficial de Leapmotor' if es else t('ec_convert_btn') }}</button>{% endif %}
+      {% if revert %}<button type="button" hx-post="api/trips/{{ trip.id }}/revert-ec" hx-swap="none" hx-confirm="{{ t('ec_revert_confirm') }}">{{ 'Volver al consumo estimado' if es else t('ec_revert_btn') }}</button>{% endif %}
+      {% if climb %}<button type="button" hx-post="api/trips/{{ trip.id }}/calc-elevation" hx-target="#tr-said" hx-swap="innerHTML" hx-disabled-elt="this">{{ 'Buscar la altitud y la temperatura' if es else t('elevation_calc_btn') }}</button>{% endif %}
+      <p id="tr-said" role="status"></p>
+    </div>
+    {% endif %}
+  </details>
+  {% if not has_route %}{% include "partials/_address_credit.html" %}{% endif %}
+
+  <p id="ch-done" role="status"></p>
+  <div class="ch-actions">
+    {% if has_route %}<a href="trips/{{ trip.id }}/similar?back={{ here|urlencode }}">{{ t('similar_trips_btn') }}</a>
+    <a href="trips/{{ trip.id }}/route.gpx" download>{{ 'Descargar GPX' if es else 'Download GPX' }}</a>{% endif %}
+    <button type="button" class="del" hx-delete="trips/{{ trip.id }}" hx-confirm="{{ t('trip_delete_confirm') }}">{{ t('trip_delete') }}</button>
+  </div>
+</div>
+
+<dialog id="tr-edit" class="th-dialog" aria-labelledby="tr-edit-title" tabindex="-1">
+  <form method="dialog" novalidate>
+    <header><h2 id="tr-edit-title">{{ 'Editar trayecto' if es else 'Edit trip' }}</h2>
+      <button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="body">
+      <label class="f"><span>{{ t('user_note') }}</span><textarea name="note" rows="3" maxlength="1000">{{ trip.note or '' }}</textarea></label>
+      <label class="f"><span>{{ t('drive_mode') }}</span>
+        <select name="drive_mode"><option value="">{{ 'Sin indicar' if es else 'Not set' }}</option>
+        {% for m in ('eco', 'comfort', 'normal', 'sport', 'custom') %}<option value="{{ m }}"{% if trip.drive_mode == m %} selected{% endif %}>{{ t('mode_' ~ m) }}</option>{% endfor %}</select></label>
+      {% macro split(name, legend, now, options) %}
+      <fieldset><legend>{{ legend }}</legend><span class="pc-seg">{% for v, text in options %}<label><input type="radio" name="{{ name }}" value="{{ v }}"{% if now == v %} checked{% endif %}><span>{{ text }}</span></label>{% endfor %}</span></fieldset>
+      {% endmacro %}
+      {% set unset = 'Sin indicar' if es else 'Not set' %}
+      {{ split('one_pedal', t('one_pedal'), '' if trip.one_pedal is none else trip.one_pedal|int|string, [('', unset), ('1', t('opt_on')), ('0', t('opt_off'))]) }}
+      {{ split('classification', t('trip_class'), trip.classification or '', [('', unset), ('business', t('trip_class_business')), ('private', t('trip_class_private'))]) }}
+      <div class="two" data-work>
+        <label class="f"><span>{{ t('trip_purpose') }}</span><input type="text" name="purpose" maxlength="200" autocomplete="off" value="{{ trip.purpose or '' }}"></label>
+        <label class="f"><span>{{ t('trip_partner') }}</span><input type="text" name="business_partner" maxlength="200" autocomplete="off" value="{{ trip.business_partner or '' }}"></label>
+      </div>
+    </div>
+    <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="no"></button><button type="submit" class="ok"></button></footer>
+  </form>
+</dialog>
+{% include "partials/theme_dialog.html" %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ 'true' if es else 'false' }}, page = document.getElementById('ch-page'), api = 'api/trips/{{ trip.id }}/';
+  function post(path, data) {
+    return fetch(api + path, { method: 'POST', body: new URLSearchParams(data), signal: AbortSignal.timeout(30000) }).then(function (r) {
+      return r.text().then(function (text) {
+        var doc = new DOMParser().parseFromString(text, 'text/html');
+        if (!r.ok) throw new Error(r.status === 400 && doc.body.textContent.replace('✗', '').trim() || (es ? 'Mate no ha podido guardarlo.' : 'Mate could not save it.'));
+        return doc;
+      });
+    });
+  }
+  function again(say) { sessionStorage.setItem('tr-saved', '{{ trip.id }}|' + say); location.reload(); return new Promise(function () {}); }
+  var kept = (sessionStorage.getItem('tr-saved') || '').split('|');
+  if (kept[0] === '{{ trip.id }}') { sessionStorage.removeItem('tr-saved'); thSay(kept[1]); }
+
+  // the map, and on it the moment the charts are being read at
+  {% if has_route %}
+  var ends = [trPoints[0], trPoints[trPoints.length - 1]].map(function (p) { return [p.latitude, p.longitude]; });
+  var cursor = window.thRoutes && thRoutes(document.getElementById('tr-map'), [{{ trip.route_segments | tojson }}], { es: es, ends: ends, charges: [
+    {%- for c in trip.charges if c.latitude is not none and c.longitude is not none %}{ at: [{{ c.latitude }}, {{ c.longitude }}], href: 'charges/{{ c.id }}?back=trips/{{ trip.id }}', name: {{ (('Carga de ' if es else 'Charge of ') ~ c.kwh|dec(1) ~ ' kWh')|tojson }} },{% endfor -%}
+  ] });
+  var profile = document.getElementById('trip-profile');
+  if (profile && cursor) {
+    var read = trPoints.filter(function (p) { return p.soc != null || p.speed_kmh != null; });
+    // the charts leave a hole where the signal was lost: the same slots here
+    var slots = window.mateBandChart ? mateBandChart.spread(read.map(function (p) { return Date.parse(p.recorded_at); })).at : [];
+    profile.addEventListener('th-hover', function (e) { var p = slots[e.detail] == null ? null : read[slots[e.detail]]; cursor(p && p.latitude != null ? [p.latitude, p.longitude] : null); });
+    profile.addEventListener('th-leave', function () { cursor(null); });
+  }
+  {% endif %}
+
+  // Mate answers these two with a sentence and a small drawing before it
+  page.addEventListener('htmx:afterSwap', function (e) { if (e.target.id === 'tr-said') e.target.textContent = e.target.textContent.replace(/^[^\p{L}\p{N}¿¡]+/u, ''); });
+  page.addEventListener('htmx:beforeRequest', function (e) { var said = document.getElementById('tr-said'); if (said && e.target.matches('.tr-do [hx-target]')) said.textContent = es ? 'Buscando…' : 'Looking…'; });
+  ['htmx:responseError', 'htmx:sendError'].forEach(function (n) { page.addEventListener(n, function (e) { var said = document.getElementById('tr-said'); if (said && e.target.closest('.tr-do')) said.textContent = es ? 'No ha podido ser. Inténtalo otra vez.' : 'That did not work. Try again.'; }); });
+
+  var find = page.querySelector('.tr-find'), said = document.getElementById('tr-place');
+  if (find) find.addEventListener('click', function () {
+    find.disabled = true; said.textContent = es ? 'Buscando…' : 'Looking…';
+    post('places', {}).then(function (doc) {
+      var why = doc.querySelector('[data-place-lookup-said]');
+      var left = Array.from(doc.querySelectorAll('[data-trip-place]')).filter(function (n) { return !n.querySelector('.text-slate-200'); }).length;
+      if (left < {{ unnamed|length }}) return again(es ? 'Dirección encontrada' : 'Address found');
+      said.textContent = why ? why.textContent.replace(/^[^\p{L}]+/u, '').trim() : (es ? 'No hay ninguna dirección para este sitio.' : 'There is no address for this place.');
+      find.disabled = false;
+    }).catch(function (e) { said.textContent = thWhy(e); find.disabled = false; });
+  });
+
+  var dlg = document.getElementById('tr-edit'), f = dlg.querySelector('form'), work = dlg.querySelector('[data-work]');
+  // reason and partner belong to a work trip; what is already written is never hidden
+  function fit() { work.hidden = f.elements.classification.value !== 'business' && !f.elements.purpose.value && !f.elements.business_partner.value; }
+  f.addEventListener('change', fit);
+  var open = thDialog(dlg, {
+    check: function () { return ''; },
+    save: function () { return post('note', new FormData(f)).then(function () { return again(es ? 'Cambios guardados' : 'Changes saved'); }); }
+  });
+  page.querySelector('.ch-open').addEventListener('click', function () { f.reset(); fit(); open(); });
+});
+</script>
+{% endblock %}

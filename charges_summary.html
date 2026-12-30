@@ -1,0 +1,48 @@
+{# Theme: Charges, the totals in one panel and where the charging happened as bars. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% if not station and stats and stats.session_count %}
+{# without a single paid charge, a total of 0,00 € would read as if the energy had been free #}
+{% set unpriced = stats.priced_count < stats.total_count and not stats.total_cost %}
+<div id="ch-summary">
+  <h2 class="section">{{ 'Resumen de todas las cargas' if es else 'All charges at a glance' }}</h2>
+  <div class="ch-panel">
+    <div class="ch-hero">
+      <strong>{{ (stats.total_kwh or 0)|dec(1) }}<small> kWh</small></strong>
+      <span>{{ t('total_energy') }} {{ 'en' if es else 'over' }} {{ stats.session_count }} {{ ('carga' if stats.session_count == 1 else 'cargas') if es else ('charge' if stats.session_count == 1 else 'charges') }}</span>
+      {% if unpriced %}<span class="ch-ask">{% if es %}{{ 'Solo ' ~ stats.priced_count if stats.priced_count else 'Ninguna' }} de {{ stats.total_count }} con precio.{% else %}Only {{ stats.priced_count }} of {{ stats.total_count }} priced.{% endif %} <a href="costs">{{ 'Pon tu tarifa' if es else 'Set your rate' }}</a></span>{% endif %}
+    </div>
+    <dl class="ch-figures">
+      {# a total that leaves charges out says so, and where to put the missing rates #}
+      {% if not unpriced %}<div><dt>{{ t('total_cost') }}</dt><dd>{{ stats.total_cost|money if stats.avg_price is not none else "—" }}</dd>
+        {% if stats.partial %}<dd class="note">{% if es %}Solo {{ stats.priced_count }} de {{ stats.total_count }} con precio.{% else %}Only {{ stats.priced_count }} of {{ stats.total_count }} priced.{% endif %} <a href="costs">{{ 'Pon tu tarifa' if es else 'Set your rate' }}</a></dd>{% endif %}</div>
+      <div><dt>{{ t('report_avg_price') }}</dt>
+        <dd>{% if stats.avg_price %}{{ stats.avg_price|price3 }}<small> {{ currency.symbol }}/kWh</small>{% else %}—{% endif %}</dd></div>{% endif %}
+      <div><dt>{{ t('avg_duration') }}</dt>
+        <dd>{% if stats.avg_duration_h is not none %}{{ stats.avg_duration_h|dec(1) }}<small> h</small>{% else %}—{% endif %}</dd></div>
+      <div><dt>{{ t('peak_power') }}</dt>
+        <dd>{% if stats.peak_power_kw %}{{ stats.peak_power_kw|dec(1) }}<small> kW</small>{% else %}—{% endif %}</dd></div>
+    </dl>
+    {% if ac_dc and ac_dc.total > 0 %}
+    {% macro split(title, parts) %}
+    {# a bar of one piece says nothing #}
+    {% if parts|selectattr(1)|list|length > 1 %}<div class="ch-split">
+      <h3>{{ title }}</h3>
+      <div class="ch-bar" aria-hidden="true">{% for p in parts if p[1] %}<i style="flex:{{ p[2] or 0.01 }};min-width:4px;background:{{ p[3] }}"></i>{% endfor %}</div>
+      <ul>{% for p in parts if p[1] %}<li><i style="background:{{ p[3] }}"></i>{{ p[0] }} <b>{{ p[1] }}</b> <span>{{ p[2]|dec(1) }} kWh</span></li>{% endfor %}</ul>
+    </div>{% endif %}
+    {% endmacro %}
+    <div class="ch-splits">
+      {{ split('Dónde has cargado' if es else t('home_public_distribution'), [
+          (t('report_home'), ac_dc.home_count, ac_dc.home_kwh, '#22a55a'),
+          ('Pública' if es else t('ac_charge_public'), ac_dc.public_count + ac_dc.free_count, ac_dc.public_kwh + ac_dc.free_kwh, '#4a8fe7'),
+          (t('charge_manual'), ac_dc.manual_count, ac_dc.manual_kwh, '#8b93a1'),
+          (t('charge_unconfirmed'), ac_dc.unconfirmed_count, ac_dc.unconfirmed_kwh, '#d98f0b')]) }}
+      {{ split('AC y DC' if es else t('ac_dc_distribution'), [
+          ('AC', ac_dc.ac.count, ac_dc.ac.kwh, '#4a8fe7'),
+          ('DC', ac_dc.dc.count, ac_dc.dc.kwh, '#e8743b')]) }}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+

@@ -1,0 +1,32 @@
+/* What Mate paints itself (Tailwind classes, charts, map tiles) in the light theme. */
+html[data-theme="light"] { color-scheme:light; }
+html[data-theme="light"] body .text-white:not([class*="bg-brand"]):not([class*="bg-red"]):not([class*="bg-green"]):not([class*="bg-blue"]) { color:#16181d; }
+html[data-theme="light"] body :is(.text-slate-100, .text-slate-200) { color:#23262e; }
+html[data-theme="light"] body .text-slate-300 { color:#3a3f4a; }
+html[data-theme="light"] body .text-slate-400 { color:#575d68; }
+html[data-theme="light"] body :is(.text-slate-500, .text-slate-600) { color:#6b717d; }
+html[data-theme="light"] body :is(.bg-slate-900, [class*="bg-slate-900/"]) { background-color:#f4f5f7; }
+html[data-theme="light"] body :is(.bg-slate-800, .bg-slate-750, [class*="bg-slate-800/"]) { background-color:#fff; }
+html[data-theme="light"] body :is(.bg-slate-700, .bg-slate-600, [class*="bg-slate-700/"]) { background-color:#e8eaef; }
+html[data-theme="light"] body :is(.border-slate-600, .border-slate-700, .border-slate-800, [class*="border-slate-700/"]) { border-color:#dcdfe6; }
+html[data-theme="light"] body :is(.text-amber-300, .text-amber-400, .text-yellow-400) { color:#8a5a00; }
+html[data-theme="light"] body :is(.text-green-300, .text-green-400, .text-emerald-400) { color:#15803d; }
+html[data-theme="light"] body :is(.text-red-300, .text-red-400) { color:#b91c1c; }
+html[data-theme="light"] body .text-brand { color:#0f766e; }
+html[data-theme="light"] body .nav-link { color:#575d68; }
+html[data-theme="light"] body .nav-link.active { color:#16181d; }
+html[data-theme="light"] body .card { box-shadow:0 1px 2px rgba(20,24,35,.07); }
+html[data-theme="light"] body .apexcharts-text, html[data-theme="light"] body .apexcharts-legend-text { fill:#6b717d; color:#3a3f4a !important; }
+html[data-theme="light"] body .apexcharts-gridline { stroke:#e4e6eb; }
+html[data-theme="light"] body :is(.text-teal-300, .text-teal-400, .text-sky-400, .text-blue-400, .text-cyan-300) { color:#0f6e64; }
+html[data-theme="light"] body :is(.text-rose-400, [style*="#fca5a5"]) { color:#b91c1c !important; }
+html[data-theme="light"] body [style*="#5eead4"] { color:#0f766e !important; }
+html[data-theme="light"] body :is(.text-amber-200, .text-amber-500) { color:#8a5a00; }
+html[data-theme="light"] body .vh-tyre.ok b, html[data-theme="light"] body .vh-facts h2.ok { color:#15803d; }
+html[data-theme="light"] body .vh-tyre.warn b, html[data-theme="light"] body .vh-tyre.warn em, html[data-theme="light"] body .vh-facts h2.warn, html[data-theme="light"] body .vh-facts dd.warn { color:#8a5a00; }
+html[data-theme="light"] body .vh-tyre.bad b, html[data-theme="light"] body .vh-tyre.bad em { color:#b91c1c; }
+html[data-theme="light"] .vh-body { fill:#eef0f3; stroke:#b9bfc9; } html[data-theme="light"] .vh-glass { fill:#d5d9e0; }
+html[data-theme="light"] .vh-wheel.ok { fill:#8d94a1; } html[data-theme="light"] .vh-line, html[data-theme="light"] .vh-boot:not(.open) { stroke:#b9bfc9; }
+html[data-theme="light"] body .vh, html[data-theme="light"] body .vh-facts dd:not([class]), html[data-theme="light"] body .vh-facts dd[class=""] { color:#1b1d23; }
+html[data-theme="light"] body .vh-hero h2.ok { color:#15803d; } html[data-theme="light"] body .vh-hero h2.warn { color:#8a5a00; }
+html[data-theme="light"] body main .hero-wrap .hero-val .u { color:#5d636e !important; }

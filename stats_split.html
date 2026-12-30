@@ -1,0 +1,33 @@
+{# Theme: where the energy went in one period. `eb` is a period of driving; `cs` is the car's whole life, parked included. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% if cs is defined %}
+{% set total = cs.total_energy_kwh if cs else 0 %}
+{% set known = cs and cs.ec_driving_kwh is not none and cs.parked_kwh is not none %}
+{% set parts = [(t('eb_driving'), cs.ec_driving_kwh, '#1fa892'), (t('eb_ac'), cs.ec_ac_kwh, '#4a8fe7'), (t('eb_other'), cs.ec_other_kwh, '#c98a10'), ('Aparcado' if es else t('cum_parked'), cs.parked_kwh, '#8f7ae0')] if known else [] %}
+{% else %}
+{% set total = eb.total_kwh if eb else 0 %}
+{% set parts = [(t('eb_driving'), eb.driving_kwh, '#1fa892'), (t('eb_ac'), eb.ac_kwh, '#4a8fe7'), (t('eb_other'), eb.other_kwh, '#c98a10')] if eb else [] %}
+{% endif %}
+{# the cloud far short of Mate's own trips: their figures lead, as in the monthly report, and only the split is the cloud's #}
+{% set short = eb is defined and eb and eb.cloud_short and eb.local_kwh %}
+{% if not total %}
+{# the cloud gives the same answer to "you did not drive" and to "I could not tell": neither can be claimed #}
+<p class="rp-no">{{ 'El coche no da datos de este periodo. Puede que no lo hayas movido o que su nube no haya contestado.' if es else 'The car has no figures for this period. It may not have moved, or its cloud may not have answered.' }} <button type="button" data-again>{{ 'Reintentar' if es else 'Try again' }}</button></p>
+{% else %}
+<div class="ch-hero">
+  <strong>{{ (eb.local_kwh|float if short else total)|dec(1) }}<small> kWh</small></strong>
+  {% if cs is defined %}
+  <span>{{ 'en' if es else 'over' }} {{ cs.total_mileage_km|dist(0) }}{{ ', desde que el coche es nuevo' if es else ', since the car was new' }}</span>
+  {% if cs.lifetime_eff_kwh_100km %}<span>{{ eff_val(cs.lifetime_eff_kwh_100km)|dec(1) }} {{ eff_unit() }}{{ ', también parado' if es else ', parked included' }}</span>{% endif %}
+  {% elif eb.distance_km %}
+  <span>{{ 'en' if es else 'over' }} {{ eb.distance_km|dist(0) }}{{ ' y ' if es else ', ' }}{% set m = (eb.duration_min or 0)|round|int %}{% if m >= 60 %}{{ m // 60 }} h {% endif %}{{ m % 60 }} min</span>
+  {% set avg = eb.local_avg_kwh100 if short else eb.avg_kwh100 %}
+  {% if avg %}<span>{{ eff_val(avg)|dec(1) }} {{ eff_unit() }}{% if not short and eb.avg_kwh100_km and eb.distance_km - eb.avg_kwh100_km > 0.5 %}, {{ 'medido en' if es else 'measured over' }} {{ eb.avg_kwh100_km|dist(0) }}{% endif %}</span>{% endif %}
+  {% elif eb.trips_since %}<span>{{ t('ec_trips_partial').format(d=eb.trips_since) }}</span>{% endif %}
+</div>
+{% if parts %}<div class="rp-split">
+  <div class="ch-bar" aria-hidden="true">{% for p in parts if p[1] %}<i style="flex:{{ p[1] }};background:{{ p[2] }}"></i>{% endfor %}</div>
+  <ul>{% for p in parts %}<li><i style="background:{{ p[2] }}"></i><span>{{ p[0] }}</span><span>{{ (p[1] or 0)|dec(1) }} kWh</span><b>{{ ((p[1] or 0) / total * 100)|dec(1) }}&nbsp;%</b></li>{% endfor %}</ul>
+  <p>{% if cs is defined %}{{ 'Lo de aparcado es aproximado. Los demás periodos solo cuentan lo gastado conduciendo.' if es else 'The parked share is approximate. The other periods only count driving.' }}{% elif short %}{% if es %}Este reparto solo cubre los {{ total|dec(1) }} kWh que llegaron a la nube del coche.{% else %}This split only covers the {{ total|dec(1) }} kWh that reached the car's cloud.{% endif %}{% else %}{{ 'Solo cuenta lo gastado conduciendo.' if es else t('ec_note') }}{% endif %}</p>
+</div>{% endif %}
+{% endif %}

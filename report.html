@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{# Theme: the monthly report. Two cards told in the same order (total, days, three figures, split) and the month's map.
+   Same routes as Mate's own page; its live energy query fills in the figures it answers for. #}
+{% block title %}{{ t('report_title') }} — LeapMotor Mate{% endblock %}
+{% block autorefresh %}0{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+
+{% macro days(title, values, unit, kind) %}
+{# one bar per day; the reading on the right says the best day until one is pointed at #}
+{% set top = values|max %}{% set ns = namespace(half=0) %}
+{% for h in [1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 2000] if not ns.half and h * 2 >= top %}{% set ns.half = h %}{% endfor %}
+{% if not ns.half %}{% set ns.half = top / 2 %}{% endif %}
+<figure class="rp-days {{ kind }}" data-unit="{{ unit }}" data-digits="{{ 2 if kind == 'cost' else 1 if kind == 'kwh' else 0 }}" data-values="{{ values|tojson|forceescape }}">
+  <figcaption><h3>{{ title }}</h3><output aria-live="polite"></output></figcaption>
+  <div class="plot" tabindex="0" role="group" aria-label="{{ title }}. {{ 'Con las flechas pasas de un día a otro.' if es else 'Use the arrow keys to move between days.' }}">
+    <span class="y" style="bottom:100%">{{ (ns.half * 2)|nice }}</span><span class="y" style="bottom:50%">{{ ns.half|nice }}</span><span class="y" style="bottom:0">0</span>
+    <div class="bars" aria-hidden="true">{% for v in values %}<i>{% if v > 0 %}<b style="height:{{ [v / (ns.half * 2) * 100, 1.5]|max|round(2) }}%"></b>{% endif %}{% if loop.index0 % 7 == 0 %}<em>{{ loop.index }}</em>{% endif %}</i>{% endfor %}</div>
+  </div>
+</figure>
+{% endmacro %}
+
+<div class="mb-6 flex items-start justify-between gap-3 flex-wrap">
+  <div>
+    <h1 class="text-2xl font-bold text-white">{{ t('report_title') }}</h1>
+    <p class="text-slate-400 text-sm mt-1">{{ 'Lo que has conducido en el mes y lo que ha costado cargar' if es else t('report_subtitle') }}</p>
+  </div>
+  {% if r.has_data %}
+  <nav class="flex items-center gap-2" aria-label="{{ 'Mes' if es else 'Month' }}">
+    {% if r.prev_month %}<a href="report?month={{ r.prev_month }}" aria-label="{{ t('report_prev') }}"></a>{% else %}<span class="cursor-default" aria-hidden="true"></span>{% endif %}
+    <select onchange="location.href='report?month='+this.value" aria-label="{{ 'Mes' if es else 'Month' }}" class="text-sm font-semibold cursor-pointer">
+      {% for m in r.months %}<option value="{{ m.key }}"{% if m.key == r.month %} selected{% endif %}>{{ m.label }}</option>{% endfor %}
+    </select>
+    {% if r.next_month %}<a href="report?month={{ r.next_month }}" aria-label="{{ t('report_next') }}"></a>{% else %}<span class="cursor-default" aria-hidden="true"></span>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+
+{% if not r.has_data or r.month_empty %}
+<div class="card rp-none">
+  <h2>{{ t('report_month_empty') if r.has_data else t('report_no_data') }}</h2>
+  <p>{{ t('report_month_empty_hint') if r.has_data else t('report_no_data_hint') }}</p>
+  {% if r.has_data and r.prev_month %}<a href="report?month={{ r.prev_month }}">{{ 'Ver el mes anterior' if es else t('report_prev') }}</a>{% endif %}
+</div>
+{% else %}
+{% set c = r.cur %}
+{% set partial = r.price_cov and r.price_cov.partial %}
+{# a zero that only says no rate was set is not what the month cost #}
+{% set costed = c.has_cost and not (partial and not c.charge_cost) %}
+{% set h, m = (c.drive_min // 60)|int, (c.drive_min % 60)|int %}
+<div id="rp">
+  <section class="card" aria-labelledby="rp-d">
+    <h2 id="rp-d">{{ t('report_driving') }}</h2>
+    {% if not c.trip_count %}<p class="rp-no">{{ 'Ningún trayecto este mes.' if es else 'No trips this month.' }}</p>{% else %}
+    <div class="ch-hero">
+      <strong>{{ dist_val(c.total_km)|round|int }}<small> {{ dist_unit() }}</small></strong>
+      <span>{{ c.trip_count }} {{ ('trayecto' if c.trip_count == 1 else 'trayectos') if es else t('total_trips')|lower }}, {% if h %}{{ h }} h {% endif %}{{ m }} min {{ 'al volante' if es else t('drive_time')|lower }}</span>
+      {% if r.prev and r.prev.trip_count %}<span class="was">{{ r.prev_label }}: {{ r.prev.total_km|dist(0) }}</span>{% endif %}
+    </div>
+    {% if c.total_km > 0 %}{% set v = namespace(x=[]) %}{% for d in r.daily %}{% set v.x = v.x + [dist_val(d.km)|round(1)] %}{% endfor %}
+    {{ days(t('report_daily_distance'), v.x, dist_unit(), 'km') }}{% endif %}
+    <dl class="rp-figures">
+      <div><dt>{{ 'Consumo' if es else t('avg_efficiency') }}</dt><dd id="rp-avg">{% if c.avg_efficiency %}{{ eff_val(c.avg_efficiency)|dec(1) }}<small>{{ eff_unit() }}</small>{% else %}—{% endif %}</dd></div>
+      <div><dt>{{ 'Energía usada' if es else t('energy_used') }}</dt><dd id="rp-used">{% if c.total_kwh_used %}{{ c.total_kwh_used|dec(1) }}<small>kWh</small>{% else %}—{% endif %}</dd></div>
+      {% if not is_reev %}<div><dt>{{ 'Recuperada' if es else t('total_regen') }}</dt><dd>{{ c.regen_kwh|dec(1) }}<small>{{ 'kWh al frenar' if es else 'kWh' }}</small></dd></div>
+      {% else %}<div><dt>{{ t('report_fuel_burned') }}</dt><dd>{{ c.fuel_l_burned|dec(1) }}<small>L{% if c.total_km > 0 %}, {{ (c.fuel_l_burned / c.total_km * 100)|dec(1) }} L/100 km{% endif %}</small></dd></div>{% endif %}
+    </dl>
+    {% if ec_periods and c.trip_count %}<div id="rp-split" hx-get="api/report-driving?month={{ r.month }}" hx-trigger="load" hx-swap="none"></div>{% endif %}
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="rp-c">
+    <h2 id="rp-c">{{ 'Carga' if es else t('report_charging') }}</h2>
+    {% if not (c.charge_count or (is_reev and c.refuel_count)) %}<p class="rp-no">{{ 'Ninguna carga este mes.' if es else 'No charges this month.' }}</p>{% else %}
+    <div class="ch-hero">
+      <strong>{% if costed %}{{ c.charge_cost|money }}{% else %}{{ (c.charge_kwh + 0.001)|dec(1) }}<small> kWh</small>{% endif %}</strong>
+      <span>{{ c.charge_count }} {{ t('session_inline_one') if c.charge_count == 1 else t('session_inline_many') }}</span>
+      {% if r.prev and r.prev.charge_count and (r.prev.has_cost or not costed) %}<span class="was">{{ r.prev_label }}: {{ r.prev.charge_cost|money if costed else (r.prev.charge_kwh + 0.001)|dec(1) ~ ' kWh' }}</span>{% endif %}
+      {% if partial %}<span class="was">{% if es %}{{ 'Solo ' ~ r.price_cov.priced_count if r.price_cov.priced_count else 'Ninguna' }} de {{ r.price_cov.total_count }} con precio.{% else %}{{ t('avg_price_partial').format(n=r.price_cov.priced_count, tot=r.price_cov.total_count) }}{% endif %} <a href="costs">{{ 'Pon tu tarifa' if es else t('costs_title') }}</a></span>{% endif %}
+    </div>
+    {% set k = namespace(x=[], y=[]) %}{% for d in r.daily %}{% set k.x = k.x + [d.cost|round(2)] %}{% set k.y = k.y + [(c._days.get(d.day) or {}).get('kwh', 0)|round(1)] %}{% endfor %}
+    {% if costed and k.x|max > 0 %}{{ days(t('report_daily_cost'), k.x, currency.symbol, 'cost') }}
+    {% elif k.y|max > 0 %}{{ days('Energía por día' if es else t('energy_charged'), k.y, 'kWh', 'kwh') }}{% endif %}
+    {# without a price there is nothing to work out: three dashes say nothing #}
+    {% if costed or (is_reev and c.refuel_count) %}<dl class="rp-figures">
+      <div><dt>{{ 'Cargado' if es else t('energy_charged') }}</dt><dd>{{ (c.charge_kwh + 0.001)|dec(1) }}<small>kWh</small></dd></div>
+      <div><dt>{{ t('report_avg_price') }}</dt><dd>{% if r.avg_price %}{{ r.avg_price|price3 }}<small>{{ currency.symbol }}/kWh</small>{% else %}—{% endif %}</dd></div>
+      <div><dt>{{ 'Cada 100 ' if es else t('report_cost_per') ~ ' 100 ' }}{{ dist_unit() }}</dt><dd>{% if (c.elec_cost_driven or c.fuel_cost_burned) and c.total_km > 0 %}{{ ((c.elec_cost_driven + c.fuel_cost_burned) / dist_val(c.total_km) * 100)|money }}{% else %}—{% endif %}</dd></div>
+      {% if is_reev and c.refuel_count %}<div><dt>{{ t('report_fuel_bought') }}</dt><dd>{{ c.refuel_l|dec(1) }}<small>L</small></dd></div><div><dt>{{ t('report_fuel_spend') }}</dt><dd>{{ c.refuel_cost|money }}</dd></div>{% endif %}
+    </dl>{% endif %}
+    {% set parts = [(t('report_home'), c.home, '#22a55a'), (t('report_public'), c.public, '#4a8fe7'), (t('charge_manual'), c.manual, '#8b93a1')]|selectattr('1.count')|list %}
+    {% if parts or c.unconfirmed %}
+    <div class="rp-split">
+      <h3>{{ 'Dónde has cargado' if es else t('report_split_title') }}</h3>
+      {% if parts|length > 1 %}<div class="ch-bar" aria-hidden="true">{% for p in parts %}<i style="flex:{{ p[1].kwh or 0.01 }};background:{{ p[2] }}"></i>{% endfor %}</div>{% endif %}
+      <ul>{% for p in parts %}<li><i style="background:{{ p[2] }}"></i><span>{{ p[0] }}</span><span>{{ p[1].kwh|dec(1) }} kWh</span><b>{{ p[1].cost|money if costed else p[1].count ~ ' ' ~ (t('session_inline_one') if p[1].count == 1 else t('session_inline_many')) }}</b></li>{% endfor %}</ul>
+      {% if c.unconfirmed %}<p>{{ c.unconfirmed }} {{ t('report_unconfirmed') }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% endif %}
+  </section>
+
+  {% if track %}
+  <section class="card rp-where" aria-labelledby="rp-m">
+    <h2 id="rp-m">{{ 'Por dónde has ido' if es else t('report_map_title') }}</h2>
+    <div id="rp-map" class="ch-map"></div>
+  </section>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  const es = {{ 'true' if es else 'false' }}, lang = es ? 'es-ES' : (document.documentElement.lang || 'en');
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.rp-days').forEach(function (box) {
+      const values = JSON.parse(box.dataset.values), digits = +box.dataset.digits, best = values.indexOf(Math.max.apply(null, values));
+      thRead(box, {
+        marks: box.querySelectorAll('.bars > i'),
+        near: function (x) { return Math.min(values.length - 1, Math.floor(x * values.length)); },
+        say: function (i) {
+          const day = i < 0 ? best : i;
+          return (i < 0 ? (es ? 'Máximo ' : 'Most ') : '') + (es ? 'el ' : '') + (day + 1) + ', ' + values[day].toLocaleString(lang, { minimumFractionDigits: digits === 2 ? 2 : 0, maximumFractionDigits: digits }) + '\u00a0' + box.dataset.unit;
+        }
+      });
+    });
+  });
+  {% if track %}
+  const track = {{ track|tojson }};
+  document.addEventListener('DOMContentLoaded', function () { if (window.thRoutes) thRoutes(document.getElementById('rp-map'), track); });
+  {% endif %}
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,69 @@
+{# Theme: what the preparation's controls do, for the two pages that show them: Prepare the car and Scheduling. #}
+<script>
+window.prep = (function () {
+  var es = {{ (t('charges_title') == 'Cargas')|tojson }}, LOCK = { cool: 18, heat: 32 }, PICK = {{ t('prep_pick_one')|tojson }};
+  var WAIT = {{ t('cmd_timeout_car')|striptags|tojson }}, LATE = es ? 'Enviado, pero el coche aún no lo ha confirmado. Míralo en un momento.' : 'Sent, but the car has not confirmed it yet. Check again in a moment.';
+  var AWAY = {{ t('cmd_cloud_unreach')|striptags|tojson }}, BLIND = {{ t('prep_unreadable')|striptags|tojson }};
+  // what Mate answers to an order, in our words: ok, wait (sent, the car has not said yet) or bad. It answers 200 to a failure too, so its text is read
+  function heard(ok, status, text) {
+    var raw = text.replace(/^[^\p{L}\d]+/u, '').trim(), code = (raw.match(/\bcode[ :=]*(-?\d+)/i) || [])[1];
+    if (ok && text.indexOf('✓') >= 0) return { kind: 'ok' };
+    if (ok && text.indexOf(WAIT) >= 0) return { kind: 'wait', text: LATE };
+    return { kind: 'bad', raw: raw, text: !status ? (es ? 'Sin conexión con Mate.' : 'No connection to Mate.')
+      : status >= 500 || !raw ? (es ? 'Mate ha fallado y no se sabe si ha llegado al coche. Compruébalo antes de repetir.' : 'Mate failed, and it is not known whether it reached the car. Check before trying again.')
+      : raw.indexOf(AWAY) >= 0 ? (es ? 'No se ha podido conectar con Leapmotor. Inténtalo otra vez.' : 'Leapmotor could not be reached. Try again.')
+      : raw.indexOf(BLIND) >= 0 ? (es ? 'No se ha podido leer lo que ya tiene el coche, así que no se ha cambiado nada. Inténtalo otra vez.' : 'What the car already has could not be read, so nothing was changed. Try again.')
+      : raw.indexOf(PICK) >= 0 ? PICK
+      : code === '40' ? (es ? 'Leapmotor no permite hacer esto con este coche o esta cuenta.' : 'Leapmotor does not allow this for this car or account.')
+      : (es ? 'No se ha aceptado: ' : 'It was refused: ') + raw.slice(0, 160) };
+  }
+  function mode(f) { return f.elements.ac_mode.value; }
+  // cold and heat run at the car's own extremes; with the climate off there is no temperature to set
+  function paint(f) {
+    var r = f.elements.ac_temperature, m = mode(f), own = r.dataset.own || r.value;
+    r.dataset.own = own = r.disabled ? own : r.value;
+    r.disabled = m === 'off' || m === 'defrost' || !!LOCK[m];
+    r.value = LOCK[m] || own;
+    r.style.setProperty('--at', (r.value - r.min) / (r.max - r.min) * 100 + '%');
+    r.nextElementSibling.textContent = r.value + ' °C';
+    r.closest('.pc-row').classList.toggle('still', r.disabled);
+    r.closest('.pc-row').hidden = m === 'off' || m === 'defrost';
+  }
+  // a slider that is off is not sent, and Mate would write its own 25: send the one it holds
+  function data(f) { var b = new URLSearchParams(new FormData(f)); b.set('ac_temperature', LOCK[mode(f)] || f.elements.ac_temperature.dataset.own); return b; }
+  function empty(f) { return mode(f) === 'off' && f.elements.seat_driver.value === 'off' && f.elements.seat_copilot.value === 'off' && !f.elements.steering.checked && !f.elements.mirror.checked && !(f.elements.windows && f.elements.windows.value) && !(f.elements.dest_lat && f.elements.dest_lat.value) && ['seat_left_rear', 'seat_right_rear'].every(function (n) { return !f.elements[n] || f.elements[n].value === 'off'; }); }
+  function put(f, v) {
+    f.elements.ac_mode.value = v.ac || 'off';
+    if (v.temp) { f.elements.ac_temperature.value = v.temp; f.elements.ac_temperature.dataset.own = f.elements.ac_temperature.value; }   // what is sent is what is seen: an older 16 °C becomes the 18 the slider shows
+    f.elements.seat_driver.value = v.driver || 'off'; f.elements.seat_copilot.value = v.copilot || 'off';
+    f.elements.steering.checked = !!v.steering; f.elements.mirror.checked = !!v.mirror;
+    f.elements.ac_temperature.disabled = true; paint(f);
+  }
+  function get(f) { return { ac: mode(f), temp: f.elements.ac_temperature.dataset.own, driver: f.elements.seat_driver.value, copilot: f.elements.seat_copilot.value, steering: f.elements.steering.checked, mirror: f.elements.mirror.checked }; }
+  function post(path, body) {
+    var mine = path === 'prepare-car/ready-automation';   // kept in Mate, the car is not asked
+    return fetch('api/' + path, { method: 'POST', body: body, signal: AbortSignal.timeout(45000) }).then(function (r) {
+      return r.text().then(function (text) {
+        var said = new DOMParser().parseFromString(text, 'text/html').body.textContent.trim();
+        var h = heard(r.ok, r.status, said);
+        // the cloud took it and only the car has not answered: sending it again would make a second one
+        if (h.kind === 'wait') return 'wait';
+        if (h.kind === 'bad') throw new Error(r.status >= 500 && mine ? (es ? 'No se ha podido guardar. Inténtalo otra vez.' : 'It could not be saved. Try again.') : h.text);
+      });
+    }).catch(function (e) {   // no answer in 45 s is not a refusal either
+      if (e.name === 'TimeoutError' && !mine) return 'wait';
+      throw e;
+    });
+  }
+  function check(f) {
+    if (empty(f)) return PICK;
+    var x = f.elements, warm = x.temp_value;
+    if (x.start_time && !x.start_time.value) return { text: es ? 'Pon la hora.' : 'Set the time.', field: x.start_time };
+    if (warm && !warm.disabled && !warm.checkValidity()) return { text: es ? 'Pon una temperatura entre −20 y 60 °C, sin decimales.' : 'Set a temperature between −20 and 60 °C, no decimals.', field: warm };
+    return f.checkValidity() ? '' : es ? 'Revisa los datos.' : 'Check the values.';
+  }
+  function later(r) { if (r === 'wait') setTimeout(function () { thSay(LATE); }, 0); }
+  function last() { try { return JSON.parse(localStorage.getItem('prep-last')) || {}; } catch (e) { return {}; } }
+  return { PICK: PICK, heard: heard, paint: paint, data: data, empty: empty, put: put, get: get, post: post, check: check, later: later, last: last };
+})();
+</script>

@@ -1,0 +1,8 @@
+{# Theme: the day's own list, in its order, with a button between two trips that can be one. #}
+<div class="space-y-1 tj" data-holds-selection>
+  {% for trip in trips if not trip.cloud_zero_segment %}
+  {% set link = joins.get(trip.id) %}
+  {% if link %}<div class="tj-link"><button type="button" data-join="{{ trip.id }},{{ link.b_id }}">{{ 'Unir estos dos' if t('charges_title') == 'Cargas' else t('merge_join') }}</button><span>{{ link.gap_min }} min {{ 'de parada' if t('charges_title') == 'Cargas' else t('merge_stop') }}{% if loop.first %} · {{ 'con el primero del día siguiente' if t('charges_title') == 'Cargas' else 'with the first one of the next day' }}{% endif %}</span></div>{% endif %}
+  {% include "partials/trip_row.html" %}
+  {% endfor %}
+</div>

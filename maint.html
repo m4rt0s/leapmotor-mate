@@ -1,0 +1,39 @@
+{# Theme: the plan by service visit. What is replaced is in view, what is only checked is folded; everything is logged
+   in one dialog (maintenance.html), with the whole visit ticked or with the one part that was touched. #}
+{% set es = m.log_btn == 'Registrar' %}
+{# a part whose last entry is in the history is deleted there, with its visit; only the loose ones Mate kept before are deleted here #}
+{% set seen = [] %}{% for e in registry %}{% for l in e.item_labels %}{% set _ = seen.append(l ~ e.date) %}{% endfor %}{% endfor %}
+{% macro jobs(list) %}{% set out = [] %}{% for i in list %}{% set _ = out.append({'id': i.service_type, 'name': i.name, 'kind': i.kind}) %}{% endfor %}{{ out|tojson|forceescape }}{% endmacro %}
+<div class="mt-plan">
+{% for g in maint.groups %}
+{% set name %}{% if g.km %}{{ (('Revisión cada ' if g.logged else 'Revisión de los ') if es else 'Service at ') ~ '{:,}'.format(g.km).replace(',', '.' if es else ',') }} km{% else %}{{ g.interval_text }}{% endif %}{% endset %}
+<details class="mt-visit {{ g.status }}" {% if loop.first or g.status in ('overdue','soon') %}open{% endif %}>
+  <summary>
+    <span class="mt-when">
+      <strong>{{ name }}</strong>
+      <span>{% if g.status == 'overdue' %}{{ g.next_text }}{% elif es and g.due %}{{ g.due }}{% else %}{{ g.next_text }}, {{ g.interval_text }}{% endif %}</span>
+    </span>
+    <span class="mt-count">{% if g.replace %}{{ g.replace|length }} {{ ('cambio' if g.replace|length == 1 else 'cambios') if es else 'to replace' }}{% endif %}{% if g.replace and g.check %}, {% endif %}{% if g.check %}{{ g.check|length }} {{ ('revisión' if g.check|length == 1 else 'revisiones') if es else 'to check' }}{% endif %}</span>
+    <span class="mt-bar"><i style="width:{{ [[g.km_pct, g.time_pct]|max, 100]|min }}%"></i></span>
+  </summary>
+  {% for kind, title, list in [('replace', 'Se cambia' if es else 'Replaced', g.replace), ('check', 'Se revisa' if es else 'Checked', g.check)] if list %}
+  <details class="mt-kind {{ kind }}" {% if kind == 'replace' or g.status in ('overdue','soon') %}open{% endif %}>
+  <summary><h3>{{ title }} <span>{{ list|length }}</span></h3></summary>
+  <ul>
+  {% for item in list %}
+    <li class="{{ item.status }}">
+      <button type="button" data-log="{{ jobs([item]) }}" data-title="{{ item.name }}"{% if item.from_log and (item.label ~ item.last_text[:10]) not in seen %} data-logged{% endif %} aria-label="{{ m.log_done }}: {{ item.label }}">
+        <span class="mt-name">{{ item.name }}
+        {% if item.from_log or item.status in ('overdue','soon') %}<small>{{ item.next_text }}{% if item.from_log %}. {{ m.last }}: {{ (item.last_text[:10]|localdate).lstrip('0') }}{% endif %}</small>
+        {% elif g.mixed %}<small>{{ item.interval_text }}</small>{% endif %}</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+    </li>
+  {% endfor %}
+  </ul>
+  </details>
+  {% endfor %}
+  <button type="button" class="mt-all-btn" data-log="{{ jobs(g.rows + g.also) }}" data-title="{{ name }}">{{ 'Registrar revisión' if es else t('visit_add') }}</button>
+</details>
+{% endfor %}
+</div>

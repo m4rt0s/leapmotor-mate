@@ -1,0 +1,22 @@
+{# Theme: Overview, one line under the title and only when the data cannot be trusted (partials/link_pill.html).
+   How old it is, the title already says; the last check and the log of the others are in Settings, Connection to the car. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% if data_link and (data_link.red or data_link.amber) %}
+{% set state = 'bad_creds' if data_link.bad_creds else data_link.state %}
+<div class="ov-alert {{ 'bad' if data_link.red else 'warn' }}" role="status" data-link="{{ data_link.state }}">
+  <i class="mi mi-warn" aria-hidden="true"></i>
+  <p>
+  {% if data_link.red %}
+    <b>{{ 'No llegan datos nuevos del coche.' if es else t('link_banner_' ~ state) }}</b>
+    {% if es %}{{ {'not_polling': 'Mate ha dejado de preguntar por él. Si no vuelve solo, reinícialo.', 'login_refused': 'Leapmotor rechaza el inicio de sesión.',
+                   'bad_creds': 'Leapmotor rechaza la contraseña.', 'fetch_failed': 'La nube de Leapmotor no contesta bien.'}[state] }}{% endif %}
+    {% if data_link.retry_min %}{{ 'Nuevo intento en' if es else 'Next try in' }} {{ fmt_dur(data_link.retry_min) }}.{% endif %}
+    {% if state in ('bad_creds', 'login_refused') %}<a href="settings">{{ 'Revisar la cuenta' if es else t('nav_settings') }}</a>{% endif %}
+  {% else %}
+    <b>{% if es %}{{ {'driving': 'Sin noticias del coche desde que iba en marcha.', 'charging': 'Sin noticias del coche desde que estaba cargando.'}.get(data_link.last_state, 'Sin noticias del coche.') }}{% else %}{{ t('data_age_hint') }}{% endif %}</b>
+    {% if es %}Suele ser falta de cobertura.{% endif %}
+  {% endif %}
+  </p>
+  {% if data_link.reason %}<details><summary>{{ 'Ver el error' if es else 'Show the error' }}</summary><p>{{ data_link.reason }}</p></details>{% endif %}
+</div>
+{% endif %}

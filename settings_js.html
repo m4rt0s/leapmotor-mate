@@ -1,0 +1,306 @@
+{# Theme: the script of the Settings page. #}
+<script>
+// Mate's log viewer calls this one by name
+function diagCopy(btn) {
+  var pre = btn.closest('[data-diag]').querySelector('pre'), was = btn.textContent;
+  navigator.clipboard.writeText(pre ? pre.textContent : '').then(function () { btn.textContent = btn.dataset.copied || 'OK'; setTimeout(function () { btn.textContent = was; }, 1500); });
+}
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ (t('charges_title') == 'Cargas')|tojson }}, page = document.getElementById('st');
+  var $ = function (s, r) { return (r || document).querySelector(s); }, all = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+  function s(a, b) { return es ? a : b; }
+  function num(v) { v = v.trim(); return /^(\d+([.,]\d*)?|[.,]\d+)$/.test(v) ? +v.replace(',', '.') : null; }
+  function show(v) { return String(v).replace('.', es ? ',' : '.'); }
+  var FAIL = s('No se ha podido guardar. Inténtalo otra vez.', 'It could not be saved. Try again.');
+  var NOTONE = s('Ese archivo no es una copia de Mate. No se ha cambiado nada.', 'That file is not a Mate copy. Nothing was changed.');
+  var WHY = { mismatch: s('No coinciden.', 'They do not match.'), 'too short': s('Tiene que tener 8 caracteres o más.', 'It needs 8 characters or more.'), 'unknown vin': s('Mate no conoce ese coche.', 'Mate does not know that car.'), 'set in the environment': s('La contraseña se cambia donde se instaló Mate.', 'The password is changed where Mate was installed.') };
+
+  // Mate answers some failures with a 200 and red text, so what it says is read too: { bad, say }
+  function post(path, body, wait) {
+    return fetch(path, { method: 'POST', body: body, signal: AbortSignal.timeout(wait || 20000) }).then(function (r) {
+      return r.text().then(function (text) {
+        var d = new DOMParser().parseFromString(text.replace(/<br>/g, '. '), 'text/html');
+        var out = { bad: !!d.querySelector('.text-red-400, [style*="#ef4444"], [style*="#f87171"]'), say: d.body.textContent.replace(/[\u2713\u2717\u26A0\uFE0F\u{1F7E2}\u{1F534}]/gu, '').replace(/\s+/g, ' ').trim() };
+        if (r.ok) return out;
+        throw new Error(WHY[text] || (/^not a (valid|LeapMotor)/.test(out.say) ? NOTONE : '') || (r.status === 400 && out.say && out.say !== 'Invalid value' ? out.say : FAIL));
+      });
+    });
+  }
+  function must(path, body, wait) { return post(path, body, wait).then(function (r) { if (r.bad) throw new Error(WHY[r.say] || r.say || FAIL); return r; }); }
+  function data(f) { return new URLSearchParams(new FormData(f)); }
+  // the page is read again after a dialog saves: the rows and the fields show what Mate kept, not what was typed
+  function fresh() {
+    return fetch('settings', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function (h) {
+      var d = new DOMParser().parseFromString(h, 'text/html');
+      if (!d.getElementById('st')) throw new Error('login');
+      all('[data-show]').forEach(function (n) { var m = $('[data-show="' + n.dataset.show + '"]', d); if (m) n.replaceChildren.apply(n, [].slice.call(m.childNodes)); });
+      all('.th-dialog[id^="st-"]').forEach(function (n) { var m = d.getElementById(n.id); if (m) $('.body', n).replaceChildren.apply($('.body', n), [].slice.call($('.body', m).childNodes)); });
+      live();
+    }).catch(function () { location.reload(); });
+  }
+  function reload(text, at) { if (text) try { sessionStorage.setItem('st-say', text); } catch (e) {} if (at) history.replaceState(null, '', location.pathname + '#' + at); location.reload(); }
+
+  // ── a switch or a list saves as it changes, together with those of its group; a quick second change waits for the first
+  all('[data-save]', page).forEach(function (g) {
+    var again_of, bad = $('.cp-bad', g), said = $('.st-said', g.closest('.card')), busy = false, again = false, asks = g.dataset.ask ? JSON.parse(g.dataset.ask) : {}, kept = state();
+    function fields() { return all('input:not([type="hidden"]), select', g); }
+    function state() { return all('input:not([type="hidden"]), select', g).map(function (n) { return n.type === 'checkbox' ? n.checked : n.value; }); }
+    function put(v) { fields().forEach(function (n, i) { if (n.type === 'checkbox') n.checked = v[i]; else n.value = v[i]; }); link(); }
+    function link() { var up = $('[name="elevation_enabled"]', g); if (up) $('[name="trip_weather_enabled"]', g).disabled = !up.checked; }
+    function tell(text) { clearTimeout(said.t); said.textContent = text; if (text && text.slice(-1) !== '…') said.t = setTimeout(function () { said.textContent = ''; }, 2500); }
+    function body() {
+      var b = new URLSearchParams();
+      all('input, select', g).forEach(function (n) { if (!n.disabled && (n.type !== 'checkbox' || n.checked)) b.set(n.name, n.value); });
+      return b;
+    }
+    function send() {
+      var now = state();
+      busy = true; again = false; tell(s('Guardando…', 'Saving…'));
+      must(g.dataset.save, body()).then(function () {
+        kept = now; busy = false;
+        if (again) { again = false; return decide(again_of); }
+        if ('reload' in g.dataset) return reload('', g.dataset.reload);
+        tell(s('Guardado', 'Saved'));
+      }).catch(function (e) { busy = again = false; put(kept); tell(''); bad.textContent = thWhy(e); });
+    }
+    g.addEventListener('change', function (e) {
+      link(); bad.textContent = '';
+      if (busy) { again = true; again_of = e.target; return; }
+      decide(e.target);
+    });
+    function decide(n) {      // also for a change made while the last one was saving: it asks the same
+      var ask = asks[n.type === 'checkbox' && !n.checked ? '0' : n.value];
+      if (state().join() === kept.join()) return tell('');
+      if (!ask) return send();
+      bad.classList.add('ask'); bad.textContent = ask;
+      var line = document.createElement('span');
+      [[s('Cambiar', 'Change'), function () { send(); }], [s('Cancelar', 'Cancel'), function () { put(kept); }]].forEach(function (o) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = o[0]; b.addEventListener('click', function () { bad.textContent = ''; bad.classList.remove('ask'); n.focus(); o[1](); });
+        line.appendChild(b);
+      });
+      bad.appendChild(line); line.firstChild.focus(); tell('');
+    }
+  });
+
+  // ── what is slow or asks other machines is only read when its part opens
+  function live() {
+    all('details[open]', page).forEach(function (d) {
+      if ($('[data-open="st-mqtt"]', d)) [['st-mqtt', 'api/settings/mqtt/status'], ['st-ha', 'api/wallbox/status']].forEach(function (x) {
+        var v = $('[data-show="' + x[0] + '-v"]');
+        if (!v || v.textContent.trim() !== s('Encendido', 'On')) return;
+        fetch(x[1]).then(function (r) { return r.text(); }).then(function (h) {
+          if (!v.isConnected || !/emerald|red/.test(h)) return;
+          var b = document.createElement('b'); b.textContent = /emerald/.test(h) ? s('Conectado', 'Connected') : s('Sin conexión', 'Not connected'); if (!/emerald/.test(h)) b.className = 'st-warn';
+          v.replaceChildren(b);
+        }).catch(function () {});
+      });
+    });
+  }
+  function week() {      // the figures of seven days do not fit a phone and few need them
+    var table = $('#st-link :not(.st-more) > .overflow-x-auto'), d = document.createElement('details');
+    if (!table) return;
+    d.className = 'st-more'; d.innerHTML = '<summary><span class="pc-lab"></span></summary>'; $('.pc-lab', d).textContent = s('Los últimos 7 días, en cifras', 'The last 7 days, in figures');
+    $('summary', d).appendChild($('.st-go', page).cloneNode(true)); table.replaceWith(d); d.appendChild(table);
+  }
+  page.addEventListener('htmx:afterSettle', week);
+  page.addEventListener('toggle', function (e) {
+    if (!e.target.open) return;
+    all('[data-load]', e.target).forEach(function (n) {
+      if (n.closest('details') !== e.target) return;
+      var url = n.dataset.load; delete n.dataset.load; n.textContent = s('Cargando…', 'Loading…');
+      htmx.ajax('GET', url, { target: n, swap: 'innerHTML' });
+    });
+    if (e.target.parentNode.classList.contains('st-fold')) live();
+  }, true);
+  function reveal() { var n = location.hash.length > 1 && document.getElementById(location.hash.slice(1)), d = n && $('.st-fold > details', n.parentNode) && n.classList.contains('st-fold') && $('details', n); if (d) { d.open = true; n.scrollIntoView(); } }
+  window.addEventListener('hashchange', reveal); reveal();
+
+  // ── dialogs
+  function numbers(f) {      // the first number that is not one or is out of its range
+    var bad = '';
+    all('input[data-lo]', f).some(function (n) {
+      var v = num(n.value), lo = +n.dataset.lo, hi = +n.dataset.hi;
+      return bad = v === null || v < lo || v > hi ? { text: s('Escribe un número de ' + show(lo) + ' a ' + show(hi) + '.', 'Type a number from ' + lo + ' to ' + hi + '.'), field: n } : '';
+    });
+    return bad;
+  }
+  function twice(a, b) { return a.value === b.value ? '' : { text: s('No coinciden.', 'They do not match.'), field: b }; }
+  function needs(n, text) { return n.value.trim() ? '' : { text: text, field: n }; }
+  // Mate restarts: wait for it to go, then for it to answer
+  function back(path) {
+    var end = Date.now() + 180000;
+    function pause(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+    function look() {
+      return fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(function (r) { if (!r.ok) throw 0; }).catch(function () {
+        if (Date.now() > end) throw new Error(s('Hecho, pero Mate tarda en volver. Recarga la página dentro de un rato.', 'Done, but Mate is slow to return. Reload the page in a while.'));
+        return pause(3000).then(look);
+      });
+    }
+    return pause(6000).then(look).then(function () { location.href = path; return new Promise(function () {}); });
+  }
+  var D = {
+    'st-cap': {
+      open: function () {
+        fetch('api/measured-capacity').then(function (r) { return r.text(); }).then(function (h) {
+          var m = /battery_capacity_kwh\.value='([\d.]+)'/.exec(h.replace(/&#39;/g, "'")), p = $('#st-measured');
+          if (!m || !p) return;
+          var v = show(Math.round(m[1] * 10) / 10), b = document.createElement('button');
+          b.type = 'button'; b.className = 'find'; b.dataset.use = v; b.textContent = s('Usar ', 'Use ') + v;
+          p.replaceChildren(s('En tus cargas se han medido ', 'Your charges measured ') + v + ' kWh. ', b); p.hidden = false;
+        }).catch(function () {});
+      },
+      sync: function (x, f) { var a = num(x.battery_capacity_kwh.value), b = num(x.battery_nominal_kwh.value); $('.st-low', f).hidden = a === null || b === null || b >= a; },
+      check: function (f) { all('.unit input', f).forEach(function (n) { n.dataset.lo = 10; n.dataset.hi = 200; }); return numbers(f); },
+      save: function (f) { var b = new URLSearchParams(); all('.unit input', f).forEach(function (n) { b.set(n.name, num(n.value)); }); return must('api/settings/capacity', b); }
+    },
+    'st-pin': {
+      check: function (f) { var x = f.elements; return /^\d{4}$/.test(x.pin.value) ? twice(x.pin, x.pin2) : { text: s('Son 4 cifras.', 'It is 4 digits.'), field: x.pin }; },
+      save: function (f) { return must('api/settings/pin', data(f)); }
+    },
+    'st-cloud': {
+      sync: function (x) { var n = x.cloud_import_from; if (n) { n.disabled = false; $('#st-span').textContent = n.selectedOptions[0].dataset.span; } },
+      save: function (f) { return must('api/settings/cloud-import', data(f)); }
+    },
+    'st-ntfy': {
+      check: function (f) {
+        var x = f.elements, on = x.ntfy_enabled.checked, topic = x.ntfy_topic.value.trim();
+        if ((on || topic) && !/^[-_A-Za-z0-9]{1,64}$/.test(topic)) return { text: topic ? s('Solo letras sin tilde, cifras, - y _.', 'Only plain letters, digits, - and _.') : s('Falta el tema.', 'The topic is missing.'), field: x.ntfy_topic };
+        if (on && !$('[name="ntfy_groups"]:checked', f)) return { text: s('Elige al menos uno.', 'Pick at least one.'), field: $('[name="ntfy_groups"]', f) };
+        var url = x.ntfy_server.value.trim();
+        return !url || /^https?:\/\/./.test(url) ? '' : { text: s('Empieza por http:// o https://.', 'It starts with http:// or https://.'), field: x.ntfy_server };
+      },
+      save: function (f) { return must('api/settings/ntfy', data(f)); }
+    },
+    'st-auto': {
+      open: function () { last(fetch('api/auto-backup/last').then(function (r) { return r.text(); })); },
+      check: function (f) {
+        var x = f.elements, n = num(x.auto_backup_keep.value);
+        return x.auto_backup_enabled.checked && needs(x.auto_backup_dir, s('Falta la carpeta.', 'The folder is missing.')) || (n && n % 1 === 0 && n <= 365 ? '' : { text: s('Escribe un número de 1 a 365.', 'Type a number from 1 to 365.'), field: x.auto_backup_keep });
+      },
+      save: function (f) { return must('api/settings/auto-backup', data(f)); }
+    },
+    'st-rest': {
+      check: function (f) {
+        var n = f.elements.file, one = n.files[0], id = one && one.name + one.size;
+        if (!one) return { text: s('Elige el archivo.', 'Pick the file.'), field: n };
+        if (n.dataset.sure === id) return '';
+        n.dataset.sure = id;
+        return { text: s('Se perderán los datos de ahora. Pulsa Restaurar otra vez para seguir.', 'Current data will be lost. Press Restore again to go on.'), field: n };
+      },
+      save: function (f) { delete f.elements.file.dataset.sure; return must('api/import/database', new FormData(f), 600000).then(function () { return back('settings'); }); }
+    },
+    'st-pass': {
+      check: function (f) { var x = f.elements; return x.password.value.length < 8 ? { text: WHY['too short'], field: x.password } : twice(x.password, x.password2); },
+      save: function (f) { return must('api/settings/password', data(f)).then(function () { reload(s('Contraseña guardada', 'Password saved')); }); },
+      remove: function () { return must('api/settings/password/clear').then(function () { reload(s('Contraseña quitada', 'Password removed')); }); },
+      removeText: s('Quitar', 'Remove'), removeSure: s('Sí, quitarla', 'Yes, remove it'), removeAsk: s('¿Quitar la contraseña? Cualquiera en tu red podrá entrar en Mate.', 'Remove the password? Anyone on your network will be able to open Mate.'), removed: ''
+    },
+    'st-out': { save: function () { return must('api/account/logout').then(function () { location.href = 'setup'; return new Promise(function () {}); }); } },
+    'st-wipe': {
+      check: function (f) { var n = f.elements.confirm; return n.value.trim().toUpperCase() === 'RESET' ? '' : { text: s('Escribe RESET.', 'Type RESET.'), field: n }; },
+      save: function (f) { return must('api/account/factory-reset', data(f)).then(function () { return back('setup'); }); }
+    },
+    'st-mqtt': {
+      check: function (f) {
+        var x = f.elements, n = num(x.mqtt_port.value);
+        return x.mqtt_enabled.checked && needs(x.mqtt_broker, s('Falta el servidor.', 'The server is missing.')) || (n && n % 1 === 0 && n < 65536 ? '' : { text: s('El puerto es un número, normalmente 1883.', 'The port is a number, usually 1883.'), field: x.mqtt_port }) || needs(x.mqtt_prefix, s('Falta el prefijo.', 'The prefix is missing.'));
+      },
+      save: function (f) { return must('api/settings/mqtt', data(f)); }
+    },
+    'st-ha': {
+      check: function (f) { var n = f.elements.ha_url; return !n || !n.value.trim() || /^https?:\/\/./.test(n.value.trim()) ? '' : { text: s('Empieza por http:// o https://.', 'It starts with http:// or https://.'), field: n }; },
+      save: function (f) {
+        var x = f.elements, b = data(f);
+        return must('api/settings/wallbox-keywords', new URLSearchParams({ wb_keywords: x.wb_keywords.value })).then(function () {
+          if (!x.ha_url) return;
+          var some = x.ha_url.value.trim() && (x.ha_token.value.trim() || 'saved' in x.ha_token.dataset); b.delete('wb_keywords');
+          return post('api/settings/ha', b, 30000).then(function (r) { if (r.bad) return { say: s('Guardado, pero Home Assistant no responde', 'Saved, but Home Assistant does not answer') }; if (!some) return { say: s('Guardado. Falta la dirección o el token', 'Saved. The address or the token is missing') }; });
+        });
+      }
+    },
+    'st-abrp': {
+      check: function (f) { var x = f.elements; return x.abrp_enabled.checked && !('saved' in x.abrp_token.dataset) ? needs(x.abrp_token, s('Falta tu token de ABRP.', 'Your ABRP token is missing.')) : ''; },
+      save: function (f) { return must('api/settings/abrp', data(f)); }
+    },
+    'st-keys': {
+      check: function (f) {
+        var x = f.elements, p = x.geocoder_provider;
+        return p.value && (p.value !== p.dataset.was || !('saved' in x.geocoder_key.dataset)) ? needs(x.geocoder_key, s('Falta la clave de ', 'The key is missing for ') + p.selectedOptions[0].textContent + '.') : '';
+      },
+      save: function (f) {
+        var x = f.elements, one = new URLSearchParams({ geocoder_provider: x.geocoder_provider.value, geocoder_key: x.geocoder_key.value });
+        return must('api/settings/geocoder', one).then(function () {
+          var two = new URLSearchParams();
+          ['charger_locator_ocm_key', 'charger_locator_tomtom_key'].forEach(function (k) { if (x[k].value.trim()) two.set(k, x[k].value); });
+          if (!two.toString()) return;
+          if ($('[name="charger_locator"]', page).checked) two.set('charger_locator', '1');      // left out, Mate would turn the names off
+          return must('api/settings/charger-locator', two);
+        }).then(function () {});
+      }
+    },
+    'st-adv': {
+      check: numbers,
+      save: function (f) {
+        var b = new URLSearchParams(), one = new URLSearchParams();
+        all('input[data-lo]', f).forEach(function (n) { (n.name === 'charge_detect_min_a' ? one : b).set(n.name, num(n.value)); });
+        return must('api/settings/advanced', b).then(function () { return must('api/settings/charge-detect', one); });
+      },
+      remove: function () { return must('api/settings/advanced', new URLSearchParams({ reset: '1' })).then(function () { return must('api/settings/charge-detect', new URLSearchParams({ charge_detect_min_a: '2' })); }); },
+      removeText: s('Restablecer', 'Reset'), removeSure: s('Sí, restablecer', 'Yes, reset'), removeAsk: s('¿Volver a los seis valores de serie?', 'Go back to the six defaults?'), removed: s('Valores de serie puestos', 'Defaults restored')
+    },
+    'st-keep': {
+      check: function (f) {
+        var n = f.elements.positions_retention_days, v = +n.value, was = +n.dataset.was;
+        if (!v || was && v >= was || n.dataset.sure === n.value) return '';
+        n.dataset.sure = n.value;
+        return { text: s('Las posiciones y los eventos de hace más tiempo se borrarán y no se recuperan. Guarda otra vez si es lo que quieres.', 'Older positions and events will be deleted for good. Save again if that is what you want.'), field: n };
+      },
+      save: function (f) { return must('api/settings/retention', data(f)); }
+    }
+  };
+  function last(job) {
+    var p = $('#st-last');
+    p.textContent = '…';
+    return job.then(function (h) { var d = new DOMParser().parseFromString(h.replace(/<\/div>/g, '. </div>'), 'text/html'), bad = !!$('.text-red-400', d); p.classList.toggle('st-warn', bad); p.textContent = d.body.textContent.replace('the folder has not answered for an hour', s('la carpeta lleva una hora sin responder', 'the folder has not answered for an hour')).replace(/[\u2713\u26A0\uFE0F]/gu, '').replace(/\s+/g, ' ').replace(/(\d{4}-\d\d-\d\d) (\d\d:\d\d)\S*/, function (m, day, at) { return new Date(day + 'T12:00').toLocaleDateString(es ? 'es' : document.documentElement.lang || 'en', { day: 'numeric', month: 'long' }) + ', ' + at; }).replace(/ · \S+\.gz · (\d+) kB/, function (m, kb) { return ', ' + (kb < 1000 ? kb + ' kB' : show((kb / 1000).toFixed(1)) + ' MB'); }).replace(/ · /g, ', ').replace(/(\. ?)+/g, function (m) { return m.length > 1 ? '. ' : m; }).trim(); }).catch(function (e) { p.textContent = thWhy(e); });
+  }
+  var opens = {};
+  Object.keys(D).forEach(function (id) {
+    var d = document.getElementById(id), o = D[id], f = d && $('form', d);
+    if (!d) return;
+    var start = thDialog(d, Object.assign({}, o, {
+      check: o.check || function () { return ''; },
+      save: function (f) { return o.save(f).then(function (r) { return fresh().then(function () { return r && !('bad' in r) ? r : null; }); }); },      // Mate's own words for a save are not ours
+     
+      remove: o.remove && function (f) { return o.remove(f).then(fresh); }
+    }));
+    function sync() { if (o.sync) o.sync(f.elements, f); var now = $('#st-now', f); if (now) now.disabled = data(f).toString() !== d.was; }
+    f.addEventListener('input', sync);
+    opens[id] = function () {
+      f.reset(); all('[data-sure]', f).forEach(function (n) { delete n.dataset.sure; }); all('[data-see]', f).forEach(see); all('.st-out', f).forEach(function (n) { n.textContent = ''; });
+      d.was = data(f).toString(); sync(); start(); if (o.open) o.open(f);
+    };
+  });
+  function see(box) { all('input[name^="p"][type="password"], input[data-hid]', box.form).forEach(function (n) { n.dataset.hid = ''; n.type = box.checked ? 'text' : 'password'; }); }
+  document.addEventListener('change', function (e) {
+    if (e.target.matches('[data-see]')) see(e.target);
+    if (e.target.matches('.diag-part')) {
+      var parts = all('.diag-part:checked').map(function (c) { return c.value; }), a = $('#diag-dl');
+      if (parts.length) a.href = 'api/diagnostics/bundle?parts=' + parts.join(','); else a.removeAttribute('href');
+    }
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button'), out;
+    if (!b) return;
+    if (b.dataset.open) return opens[b.dataset.open]();
+    if (b.dataset.use) { var n = b.form.elements.battery_capacity_kwh; n.value = b.dataset.use; n.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (b.id === 'st-now') { b.disabled = true; last(post2('api/auto-backup/run')).then(function () { b.disabled = false; }); return; }
+    if (b.dataset.test || b.dataset.run) {
+      out = $('.st-out', b.closest('.body, .st-part')); b.disabled = true; out.classList.remove('bad'); out.textContent = s('Probando…', 'Testing…'); if (b.dataset.run) out.textContent = s('Buscando…', 'Searching…');
+      post(b.dataset.test || b.dataset.run, b.form ? data(b.form) : undefined, 40000).then(function (r) { out.classList.toggle('bad', r.bad); out.textContent = r.say; }).catch(function (x) { out.classList.add('bad'); out.textContent = thWhy(x); }).then(function () { b.disabled = false; });
+    }
+  });
+  function post2(path) { return fetch(path, { method: 'POST', signal: AbortSignal.timeout(120000) }).then(function (r) { if (!r.ok) throw new Error(s('No se ha podido copiar.', 'The copy could not be made.')); return r.text(); }); }
+  try { var said = sessionStorage.getItem('st-say'); if (said) { sessionStorage.removeItem('st-say'); thSay(said); } } catch (e) {}
+});
+</script>

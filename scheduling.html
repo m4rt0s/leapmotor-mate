@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{# Theme: Scheduling. What the car does by itself at a set time: charging, and getting ready.
+   Same routes as Mate's forms. What could not be read from the car is said, and nothing is saved over it. #}
+{% block autorefresh %}0{% endblock %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% block title %}{{ t('nav_scheduling') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% import 'partials/theme_prep_macros.html' as prep with context %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set status = theme_car() %}{% set charge_limit = theme_limit() %}{% set page_bar = false %}
+{% set week = [t('dow_mon'), t('dow_tue'), t('dow_wed'), t('dow_thu'), t('dow_fri'), t('dow_sat'), t('dow_sun')] %}
+{% macro x() %}<button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>{% endmacro %}
+{# the two lists of the car count the days differently: charging from Monday = 0, preparations from Sunday = 0 #}
+{% macro days(first) %}<div class="pc-days">{% for label in week %}<label><input type="checkbox" name="days" value="{{ (loop.index0 + first) % 7 }}"><span>{{ label }}</span></label>{% endfor %}</div>{% endmacro %}
+<div class="mb-5"><h1 class="text-xl font-bold text-white">{{ t('nav_scheduling') }}</h1>
+  <p class="text-sm text-slate-400 mt-1">{{ 'Lo que el coche hace solo, a su hora.' if es else 'What the car does by itself, at its time.' }}</p></div>
+
+<div id="pc">
+  <section class="card" id="sch-charge" aria-labelledby="sch-ch-t">
+    <header><h2 id="sch-ch-t">{{ 'Carga' if es else 'Charging' }}</h2><input class="pc-sw" type="checkbox" role="switch" aria-labelledby="sch-ch-t" autocomplete="off" disabled hidden></header>
+    <p class="pc-none" role="status">{{ 'Leyendo del coche…' if es else 'Reading from the car…' }}</p>
+    <div class="pc-sum" hidden><div><b></b><span></span></div><button type="button" class="pc-edit" aria-label="{{ 'Editar el horario de carga' if es else 'Edit the charging hours' }}">{{ t('prep_edit') }}</button></div>
+    <p class="pc-bad" role="alert" hidden></p>
+    {% include 'partials/theme_charge_limit.html' %}
+  </section>
+
+  {% if prepare_car_shown %}
+  <section class="card" id="sch-prep" aria-labelledby="pc-sch-t">
+    <header><h2 id="pc-sch-t">{{ t('nav_prepare_car') }}</h2><button type="button" class="pc-add" aria-label="{{ 'Añadir una preparación' if es else 'Add a preparation' }}" disabled>{{ 'Añadir' if es else 'Add' }}</button></header>
+    <div id="prep-list" hx-get="api/prepare-car/schedules" hx-trigger="load, prepareCarSaved from:body" hx-swap="innerHTML"><p class="pc-none">{{ 'Leyendo del coche…' if es else 'Reading from the car…' }}</p></div>
+    {# Mate's older list of climate only: it still runs in the car, so it is shown, and it can be removed #}
+    <div id="sch-old" hidden><ul class="pc-list"></ul><div class="pc-sum"><div><span></span></div><button type="button" class="pc-edit no" hidden>{{ 'Cancelar' if es else 'Cancel' }}</button><button type="button" class="pc-edit del">{{ 'Eliminar' if es else 'Delete' }}</button></div><p class="pc-bad" role="alert" hidden></p></div>
+  </section>
+  {% else %}{% include 'partials/climate_schedule.html' %}{% endif %}
+</div>
+
+<dialog id="ch-sch" class="th-dialog" aria-labelledby="ch-sch-h" tabindex="-1"><form method="dialog" novalidate>
+  <header><h2 id="ch-sch-h">{{ 'Horario de carga' if es else 'Charging hours' }}</h2>{{ x() }}</header>
+  <div class="body">
+    <div class="{{ 'sch-two' if charge_schedule_advanced }}">
+      <label class="f"><span>{{ 'Empieza' if es else 'Starts' }}</span><input type="time" name="start_time" required></label>
+      {% if charge_schedule_advanced %}<label class="f"><span>{{ 'Termina' if es else 'Ends' }}</span><input type="time" name="end_time" required></label>{% else %}<input type="hidden" name="end_time">{% endif %}
+      <small class="next" hidden>{{ 'Termina al día siguiente.' if es else 'It ends the next day.' }}</small>
+    </div>
+    {% if charge_schedule_advanced %}<fieldset><legend>{{ t('sched_days') }}</legend>{{ days(0) }}</fieldset>{% endif %}
+  </div>
+  <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="no"></button><button type="submit" class="ok">{{ 'Guardar' if es else 'Save' }}</button></footer>
+</form></dialog>
+
+{% if prepare_car_shown %}
+<dialog id="pc-sch" class="th-dialog" aria-labelledby="pc-sch-h" tabindex="-1"><form method="dialog" novalidate>
+  <header><h2 id="pc-sch-h"></h2>{{ x() }}</header>
+  <div class="body">
+    <label class="f"><span>{{ t('prep_time') }}</span><input type="time" name="start_time" value="07:00" required></label>
+    <fieldset><legend>{{ t('sched_days') }}</legend>
+      {{ days(1) }}
+      <small>{{ 'Sin días marcados, solo la próxima vez. Se apaga sola a los 20 minutos, más o menos.' if es else t('prep_sched_desc') }}</small></fieldset>
+    <div class="pc-what">{{ prep.controls('s', es) }}</div>
+    {# carried through an edit: Leapmotor's own app can set them, and saving rewrites the whole entry #}
+    <input type="hidden" name="set_id" value=""><input type="hidden" name="seat_left_rear" value="off"><input type="hidden" name="seat_right_rear" value="off"><input type="hidden" name="dest_address" value=""><input type="hidden" name="dest_name" value=""><input type="hidden" name="dest_lat" value=""><input type="hidden" name="dest_lon" value="">
+  </div>
+  <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p>
+    <button type="button" class="del" hidden>{{ 'Eliminar' if es else 'Delete' }}</button><button type="button" class="no"></button><button type="submit" class="ok">{{ 'Guardar' if es else 'Save' }}</button></footer>
+</form></dialog>
+{% endif %}
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+{% include 'partials/theme_prep_js.html' %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, $ = function (s, r) { return (r || document).querySelector(s); }, all = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
+  var WEEK = {{ week|tojson }}, windowed = {{ charge_schedule_advanced|tojson }}, post = prep.post;
+  // on: seven answers, Monday first
+  function which(on) {
+    var n = on.filter(Boolean).length, s = on.map(Number).join('');
+    return n === 7 ? (es ? 'Todos los días' : 'Every day') : s === '1111100' ? (es ? 'De lunes a viernes' : 'Monday to Friday') : s === '0000011' ? (es ? 'Fines de semana' : 'Weekends')
+      : n === 1 ? (es ? 'Los ' + ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos'][on.indexOf(true)] : WEEK[on.indexOf(true)])
+      : n ? WEEK.filter(function (_, i) { return on[i]; }).join(', ') : (es ? 'Ningún día' : 'No days');
+  }
+  function lower(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
+
+  // ── charging
+  var card = $('#sch-charge'), sw = $('.pc-sw', card), note = $('.pc-none', card), sum = $('.pc-sum', card), bad = $('.pc-bad', card), limit = $('#cl'), slider = $('#cl-input');
+  var plan = null, saving = false, turn = 0;
+  var PART = es ? 'El coche no da su horario completo. Ponlo una vez en la app de Leapmotor y vuelve aquí.' : 'The car does not give its whole schedule. Set it once in the Leapmotor app and come back.';
+  function flags(d) { return String(d.cycles == null ? '' : d.cycles).split(',').map(function (s) { return s.trim(); }); }
+  function clock(s) { return /^\d{2}:\d{2}$/.test(s || ''); }
+  // saving writes the plan whole: without all of it there is nothing to write back
+  function whole(d) {
+    if (d.chargeEnable == null || !clock(d.starttime)) return false;
+    var f = flags(d);
+    return !windowed || clock(d.endtime) && f.length === 7 && f.every(function (s) { return s === '0' || s === '1'; }) && ['chargesoc', 'circulation', 'recharge'].every(function (k) { return d[k] != null; });
+  }
+  function on() { return Number(plan.chargeEnable) === 1; }
+  function busy() { return limit.matches('.changed, .htmx-request'); }
+  function lock() { sw.disabled = $('.pc-edit', card).disabled = !plan || saving || busy(); slider.disabled = saving; }
+  new MutationObserver(lock).observe(limit, { attributes: true, attributeFilter: ['class'] });
+  function tell(text, again) {
+    plan = null; sw.hidden = sum.hidden = true; note.hidden = false; note.textContent = text + ' ';
+    if (again) { var b = document.createElement('button'); b.type = 'button'; b.className = 'pc-again'; b.textContent = es ? 'Reintentar' : 'Retry'; b.addEventListener('click', read); note.appendChild(b); }
+    lock();
+  }
+  function show() {
+    var hours = !windowed ? (es ? 'Desde las ' : 'From ') + plan.starttime : (es ? 'De ' : 'From ') + plan.starttime + (es ? ' a ' : ' to ') + plan.endtime + (plan.endtime < plan.starttime ? (es ? ' del día siguiente' : ' the next day') : '');
+    var when = windowed ? which(flags(plan).map(function (s) { return s === '1'; })) : '';
+    note.hidden = true; sw.hidden = sum.hidden = false; sw.checked = on(); sum.classList.toggle('off', !on());
+    $('b', sum).textContent = on() ? hours : (es ? 'Carga en cuanto lo enchufas' : 'It charges as soon as you plug it in');
+    $('span', sum).textContent = on() ? when + (Number(plan.recharge) === 1 && windowed ? (es ? '. Si no llega al límite, sigue después.' : '. It goes on afterwards if the limit is not reached.') : '')
+      : (es ? 'Horario guardado: ' : 'Saved hours: ') + lower(hours) + (when ? ', ' + lower(when) : '');
+    lock();
+  }
+  function read() {
+    var mine = ++turn, had = window._clLimit;
+    if (!plan) tell(es ? 'Leyendo del coche…' : 'Reading from the car…');
+    return fetch('api/charge-schedule', { signal: AbortSignal.timeout(45000) }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { return { unread: true }; }).then(function (d) {
+      if (mine !== turn) return;
+      if (d.unread) return tell(es ? 'No se ha podido leer del coche.' : 'It could not be read from the car.', true);
+      // the limit is the same figure as in Overview and Charges: what the car says wins, unless it was moved meanwhile
+      if (d.chargesoc >= 50 && window._clLimit === had && !busy() && !window._clHeld) { window._clLimit = window._clSeen = +d.chargesoc; slider.value = slider.defaultValue = d.chargesoc; if (window.placeBatLimitMarker) placeBatLimitMarker(); }
+      if (!whole(d)) return tell(PART);
+      plan = d; show();
+    });
+  }
+  // everything goes every time: what is left out Mate fills in with its own (80 %, every day, off)
+  function write(next) {
+    var b = new URLSearchParams(), soc = window._clLimit || plan.chargesoc;
+    if (!soc) return Promise.reject(new Error(es ? 'Falta el límite de carga. Muévelo en la barra y vuelve a guardar.' : 'The charge limit is missing. Set it on the bar and save again.'));
+    if (next.on) b.set('enabled', '1');
+    b.set('start_time', next.start); b.set('end_time', next.end || next.start); b.set('soc_limit', soc);
+    next.days.forEach(function (v, i) { if (v) b.append('days', i); });
+    saving = true; turn++; lock();
+    return post('charge-schedule', b).then(function (r) {
+      saving = false;
+      if (r !== 'wait') { plan = Object.assign({}, plan, { chargeEnable: next.on ? 1 : 0, starttime: next.start, endtime: next.end, chargesoc: +soc }, windowed ? { cycles: next.days.map(Number).join(',') } : {}); window._clLimit = +soc; show(); }
+      lock(); prep.later(r); setTimeout(read, r === 'wait' ? 0 : 1500);
+    }).catch(function (e) { saving = false; lock(); if (/complete current charging/.test(e.message)) e = new Error(PART); throw e; });
+  }
+  function days() { return windowed ? flags(plan).map(function (s) { return s === '1'; }) : []; }
+  sw.addEventListener('change', function () {
+    var want = sw.checked;
+    bad.hidden = true;
+    if (want && windowed && !days().some(Boolean)) { sw.checked = false; return edit(); }
+    write({ on: want, start: plan.starttime, end: plan.endtime, days: days() }).catch(function (e) { sw.checked = !want; bad.textContent = thWhy(e); bad.hidden = false; }).then(function () { if (document.activeElement === document.body) sw.focus(); });
+  });
+  var box = $('#ch-sch'), form = $('form', box), at = form.elements;
+  function next() { $('.next', box).hidden = !(windowed && at.start_time.value && at.end_time.value && at.end_time.value < at.start_time.value); }
+  form.addEventListener('input', next);
+  var open = thDialog(box, {
+    check: function () {
+      if (!at.start_time.value) return { text: es ? 'Pon a qué hora empieza.' : 'Set when it starts.', field: at.start_time };
+      if (!windowed) return '';
+      if (!at.end_time.value) return { text: es ? 'Pon a qué hora termina.' : 'Set when it ends.', field: at.end_time };
+      if (at.end_time.value === at.start_time.value) return { text: es ? 'Tiene que terminar a otra hora.' : 'It has to end at another time.', field: at.end_time };
+      return all('[name="days"]:checked', form).length ? '' : { text: es ? 'Marca al menos un día.' : 'Pick at least one day.', field: $('[name="days"]', form) };
+    },
+    save: function () { return write({ on: on(), start: at.start_time.value, end: at.end_time.value, days: all('[name="days"]', form).map(function (c) { return c.checked; }) }); },
+    back: function () { return $('.pc-edit', card); }
+  });
+  function edit() {
+    form.reset(); bad.hidden = true;
+    at.start_time.value = plan.starttime; at.end_time.value = plan.endtime || plan.starttime;
+    var d = days(); all('[name="days"]', form).forEach(function (c, i) { c.checked = d[i]; });
+    next(); open();
+  }
+  $('.pc-edit', card).addEventListener('click', edit);
+  read();
+  if (!$('#sch-prep')) return;
+
+  // ── getting ready
+  var list = $('#prep-list'), add = $('.pc-add'), put = prep.put, get = prep.get, data = prep.data, check = prep.check, later = prep.later;
+  function reload() { htmx.trigger(document.body, 'prepareCarSaved'); }
+  // not confirmed yet: the list is read again a little later, when the car may have it
+  function after(r) { reload(); later(r); if (r === 'wait') setTimeout(reload, 15000); }
+  $('#pc-sch').addEventListener('input', function () { prep.paint(sf); });
+  var sch = $('#pc-sch'), sf = $('form', sch), openSch = thDialog(sch, { check: check, save: function (f) { return post('prepare-car/schedule', data(f)).then(after); },
+    remove: function (f) { return post('prepare-car/schedule/delete', new URLSearchParams({ set_id: f.elements.set_id.value })).then(after); }, removeAsk: {{ t('prep_del_confirm')|tojson }}, removed: es ? 'Preparación eliminada' : 'Preparation deleted' });
+  // the row that opened the dialog is drawn again with the list: give it the focus back
+  var from = null;
+  list.addEventListener('htmx:afterSwap', function () {
+    if (from === null || sch.open || document.activeElement !== document.body) return;
+    var id = from; from = null;
+    (all('.pc-edit', this).filter(function (b) { return b.dataset.entry && JSON.parse(b.dataset.entry).set_id === id; })[0] || $('.pc-add')).focus();
+  });
+  function seat(v) { return !v || v === '0' ? 'off' : parseInt(v, 10) >= 10 ? 'vent' : 'heat'; }
+  // one that ran once stays in the car's list until the next save: it is not a coming one
+  function spent(e) { return !!e && !(e.days || []).length && new Date(String(e.start_time).replace(' ', 'T')) < new Date(); }
+  function edit361(e) {
+    var dc = e && e.datacontent || {}, ac = dc.air_condition, s = dc.seat_setting || {}, go = dc.syn_path || {}, days = e && e.days || (e ? [] : [1, 2, 3, 4, 5]);
+    sf.reset();
+    put(sf, e ? { ac: !ac ? 'off' : ac.mode === 'cold' ? 'cool' : ac.mode === 'hot' ? 'heat' : ac.circle === 'out' ? 'vent' : String(ac.wshld) === '2' ? 'defrost' : 'none', temp: ac && ac.mode === 'nohotcold' && ac.temperature || 22,
+      driver: seat(s.driver), copilot: seat(s.copilot), steering: dc.steeringWheelHeatCtrl, mirror: dc.rearMirrorHeating } : prep.last());
+    from = e ? e.set_id || '' : '';
+    sf.elements.set_id.value = e ? e.set_id || '' : '';
+    sf.elements.seat_left_rear.value = seat(s.left_rear); sf.elements.seat_right_rear.value = seat(s.right_rear); sf.elements.dest_address.value = go.address || '';
+    sf.elements.dest_name.value = go.addressname || ''; sf.elements.dest_lat.value = go.latitude || ''; sf.elements.dest_lon.value = go.longitude || '';
+    sf.elements.start_time.value = e && (e.start_time || '').substr(11, 5) || '07:00';
+    all('[name="days"]', sf).forEach(function (c) { c.checked = days.map(Number).indexOf(+c.value) >= 0; });
+    $('#pc-sch-h').textContent = e ? {{ t('prep_edit_sched')|tojson }} : (es ? 'Nueva preparación' : {{ t('prep_new_sched')|tojson }});
+    $('.del', sch).hidden = !e;
+    // saving writes it switched on: say so when it was off
+    sch.dataset.save = e && (!e.enable || spent(e)) ? (es ? 'Activar' : 'Switch on') : '';
+    openSch();
+  }
+  function unread() { list.innerHTML = '<p class="pc-none"><button type="button" class="pc-again"></button></p>'; list.firstChild.prepend(es ? 'No se han podido leer del coche. ' : 'They could not be read from the car. '); $('.pc-again', list).textContent = es ? 'Reintentar' : 'Retry'; add.disabled = true; }
+  // a save rewrites the whole list, so nothing can be added to one that was not read
+  list.addEventListener('htmx:afterSwap', function () { all('.pc-edit[data-entry]', list).forEach(function (b) { if (spent(JSON.parse(b.dataset.entry))) { b.closest('li').classList.add('off'); $('b', b.closest('li')).append(es ? ' (ya pasó)' : ' (already past)'); } }); add.disabled = !!$('.pc-again', list); });
+  ['htmx:sendError', 'htmx:responseError', 'htmx:timeout'].forEach(function (n) { list.addEventListener(n, function () { setTimeout(unread); }); });
+  $('#sch-prep').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b === add) edit361(null);
+    else if (b.classList.contains('pc-again')) { list.innerHTML = '<p class="pc-none"></p>'; list.firstChild.textContent = es ? 'Leyendo del coche…' : 'Reading from the car…'; reload(); old(); }
+    else if (b.dataset.entry) edit361(JSON.parse(b.dataset.entry));
+  });
+
+  // ── the older list, climate only
+  var was = $('#sch-old'), cut = $('.del', was), no = $('.no', was), how = $('.pc-sum span', was), wrong = $('.pc-bad', was), many = 0;
+  function calm() { no.hidden = true; cut.classList.remove('sure'); cut.textContent = many > 1 ? (es ? 'Eliminar las ' : 'Delete all ') + many : (es ? 'Eliminar' : 'Delete'); how.textContent = many > 1 ? (es ? 'Solo clima, creadas aparte. No se editan aquí.' : 'Climate only, made elsewhere. They cannot be edited here.') : (es ? 'Solo clima, creada aparte. No se edita aquí.' : 'Climate only, made elsewhere. It cannot be edited here.'); }
+  function old() {
+    return fetch('api/climate-schedule').then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (d) {
+      var due = (d.every || []).filter(function (c) { return (c.days || []).length || new Date(String(c.start_time).replace(' ', 'T')) > new Date(); });   // not the one-time ones already done
+      was.hidden = !due.length; many = due.length;
+      $('ul', was).replaceChildren.apply($('ul', was), due.map(function (c) {
+        var li = document.createElement('li'), s = String(c.start_time || ''), n = (c.days || []).map(Number);
+        var what = c.mode === 'cold' ? (es ? 'Frío a 18 °C' : 'Cold at 18 °C') : c.mode === 'hot' ? (es ? 'Calor a 32 °C' : 'Heat at 32 °C') : String(c.wshld) === '2' ? (es ? 'Desempañado' : 'Defrost') : (c.circle === 'out' ? (es ? 'Ventilación' : 'Ventilation') : (es ? 'Climatización automática' : 'Automatic climate')) + (c.temperature ? (es ? ' a ' : ' at ') + parseInt(c.temperature, 10) + ' °C' : '');
+        li.innerHTML = '<time></time><div><b></b><span></span></div>';
+        if (Number(c.on) !== 1) { li.className = 'off'; what += es ? ' (desactivada)' : ' (off)'; }
+        $('time', li).textContent = s.slice(11, 16) || '--:--'; $('span', li).textContent = what;
+        $('b', li).textContent = n.length ? which([1, 2, 3, 4, 5, 6, 0].map(function (k) { return n.indexOf(k) >= 0; })) : (es ? 'Una vez, el ' : 'Once, ') + +s.slice(8, 10) + '/' + +s.slice(5, 7);
+        return li;
+      }));
+      calm();
+    });
+  }
+  no.addEventListener('click', function () { calm(); cut.focus(); });
+  cut.addEventListener('click', function () {
+    wrong.hidden = true;
+    if (no.hidden) { no.hidden = false; cut.classList.add('sure'); cut.textContent = es ? 'Sí, eliminar' : 'Yes, delete'; how.textContent = es ? 'Se borrará del coche. No se puede deshacer.' : 'It will be removed from the car. This cannot be undone.'; if (many > 1 && es) how.textContent = 'Se borrarán las ' + many + ' del coche. No se puede deshacer.'; return; }
+    cut.disabled = no.disabled = true;
+    post('climate-schedule', new URLSearchParams()).then(function (r) { later(r); return old().then(function () { if (r !== 'wait') { thSay(es ? 'Eliminado del coche' : 'Removed from the car'); add.focus(); } }); })
+      .catch(function (e) { calm(); wrong.textContent = thWhy(e); wrong.hidden = false; }).then(function () { cut.disabled = no.disabled = false; });
+  });
+  old();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{# Theme: how much the car uses, where it goes, and what the weather does to it. The first two are the car's own
+   figures, asked of the cloud after the page is up, on Mate's own routes. #}
+{% block autorefresh %}0{% endblock %}
+{% block title %}{{ t('stats_tab_consumption') }} · {{ t('nav_statistics') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% include 'partials/statistics/_tabs.html' %}
+<div id="rp" class="sk">
+  {% if not demo %}
+  <section class="card" aria-labelledby="sk-w">
+    <h2 id="sk-w">{{ 'Últimas 6 semanas' if es else 'Last 6 weeks' }}</h2>
+    <div class="sk-load" hx-get="api/plugin-consumption" hx-trigger="load once, again" hx-swap="innerHTML"><p class="rp-no">{{ 'Preguntando al coche…' if es else 'Asking the car…' }}</p></div>
+    <div class="sk-load" hx-get="api/consumption-rank" hx-trigger="load once, again" hx-swap="innerHTML"></div>
+  </section>
+  {% if ec_periods %}
+  <section class="card" id="sk-energy" aria-labelledby="sk-e">
+    <h2 id="sk-e">{{ 'En qué se va la energía' if es else t('energy_distribution') }}</h2>
+    <fieldset class="pc-seg sk-seg">
+      <legend class="sr-only">{{ 'Periodo' if es else 'Period' }}</legend>
+      {% for key, name in (('last', 'Última carga' if es else 'Last charge'), ('30', '30 días' if es else '30 days'), ('year', 'Este año' if es else t('ec_preset_ytd')), ('all', 'Todo' if es else t('ec_preset_all'))) %}
+      <label><input type="radio" name="sk-p" value="{{ key }}"{% if key == '30' %} checked{% endif %}><span>{{ name }}</span></label>
+      {% endfor %}
+    </fieldset>
+    <div id="sk-split" hx-sync="this:replace" aria-live="polite"></div>
+    <details class="sk-dates">
+      <summary>{{ 'Elegir fechas' if es else 'Choose dates' }}</summary>
+      <form>
+        <label>{{ t('ec_from') }}<input type="date" id="ec-start" required></label>
+        <label>{{ t('ec_to') }}<input type="date" id="ec-end" required></label>
+        <button type="submit">{{ 'Ver' if es else t('ec_apply') }}</button>
+      </form>
+    </details>
+  </section>
+  {% endif %}
+  {% endif %}
+
+  {% if is_reev %}
+  <div class="sk-wide">
+    {% if totals.reev_total %}{% include 'partials/statistics/_reev_measured.html' %}{% endif %}
+    {% include 'partials/statistics/_chartjs.html' %}
+    {% include 'partials/statistics/_efftemp.html' %}
+  </div>
+  {% else %}
+  <section class="card sk-wide" aria-labelledby="sk-t">
+    <h2 id="sk-t">{{ 'Según la temperatura' if es else 'By outside temperature' }}</h2>
+    {% set pts = (efftemp.points if efftemp else [])|sort(attribute='t') %}
+    {% if not pts %}<p class="rp-no">{{ 'Aquí saldrán los trayectos de 3 km o más, según la temperatura que hacía.' if es else 'Trips of 3 km or more will show here, by how warm it was.' }}</p>
+    {% else %}
+    {# the coldest and the mildest five degrees with enough trips behind them, when they do differ #}
+    {% set bins = efftemp.bins|selectattr('n', 'ge', 3)|list %}
+    {% if bins|length > 1 %}{% set worst = bins|sort(attribute='mean')|last %}{% set best = bins|sort(attribute='mean')|first %}
+    {% if worst.mean - best.mean >= 0.5 %}<dl class="rp-figures sk-bins">
+      <div><dt>{% if es %}Entre {{ best.lo|int }} y {{ best.hi|int }} °C{% else %}{{ best.lo|int }} to {{ best.hi|int }} °C{% endif %}</dt><dd>{{ eff_val(best.mean)|dec(1) }}<small>{{ eff_unit() }}{{ ', lo que menos' if es else ', the least' }}</small></dd></div>
+      <div><dt>{% if es %}Entre {{ worst.lo|int }} y {{ worst.hi|int }} °C{% else %}{{ worst.lo|int }} to {{ worst.hi|int }} °C{% endif %}</dt><dd>{{ eff_val(worst.mean)|dec(1) }}<small>{{ eff_unit() }}{{ ', lo que más' if es else ', the most' }}</small></dd></div>
+    </dl>{% endif %}{% endif %}
+    <figure class="rp-days sk-dots">
+      <figcaption><h3>{{ 'Consumo de cada trayecto' if es else 'Use on each trip' }} ({{ eff_unit() }})</h3><output aria-live="polite"></output></figcaption>
+      <div class="plot" tabindex="0" role="group" aria-label="{{ 'Consumo de cada trayecto según la temperatura. Con las flechas pasas de uno a otro.' if es else 'Use on each trip by temperature. Use the arrow keys to move between trips.' }}"></div>
+    </figure>
+    {% set curve = efftemp.trend if efftemp.trend and pts|length >= 20 and eff_unit()|replace(' ', '') == 'kWh/100km' else none %}
+    <p class="sk-note">{% if es %}Cada punto es un trayecto de 3 km o más.{% if curve %} La línea es lo habitual a esa temperatura.{% endif %}{% else %}Each dot is a trip of 3 km or more.{% if curve %} The line is what is usual at that temperature.{% endif %}{% endif %}</p>
+    {% set rows = namespace(x=[]) %}{% for p in pts %}{% set rows.x = rows.x + [{'t': p.t, 'e': eff_val(p.e), 'km': dist_val(p.km), 'd': p.ts}] %}{% endfor %}
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const es = {{ 'true' if es else 'false' }}, pts = {{ rows.x|tojson }}, curve = {{ curve|tojson }};
+      const box = document.querySelector('.sk-dots'), plot = box.querySelector('.plot');
+      const num = function (v, d) { return v.toLocaleString(es ? 'es-ES' : 'en', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+      const scale = function (values, steps) {     // round marks, the fewest that hold every reading, two spaces at least
+        const low = Math.min.apply(null, values), high = Math.max.apply(null, values);
+        const by = steps.find(function (s) { return Math.ceil(high / s) - Math.floor(low / s) <= 5; }) || steps[steps.length - 1];
+        const marks = [Math.floor(low / by) * by];
+        while (marks[marks.length - 1] < high || marks.length < 3) marks.push(marks[marks.length - 1] + by);
+        return marks;
+      };
+      const ys = scale(pts.map(function (p) { return p.e; }), [5, 10, 20]), xs = scale(pts.map(function (p) { return p.t; }), [1, 2, 5, 10, 20]);
+      const y = [ys[0], ys[ys.length - 1]], x = [xs[0], xs[xs.length - 1]];
+      const up = function (v) { return (v - y[0]) / (y[1] - y[0]) * 100; }, across = function (v) { return (v - x[0]) / (x[1] - x[0]) * 100; };
+      let line = '';
+      if (curve) {
+        const path = [];
+        for (let i = 0; i <= 60; i++) {
+          const t = curve.t_min + (curve.t_max - curve.t_min) * i / 60;
+          path.push(across(t).toFixed(2) + ',' + (100 - up(((curve.a * t + curve.b) * t + curve.c) * t + curve.d)).toFixed(2));
+        }
+        line = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="' + path.join(' ') + '"/></svg>';
+      }
+      plot.innerHTML = ys.map(function (v) { return '<span class="y" style="bottom:' + up(v) + '%">' + num(v, 0) + '</span>'; }).join('') +
+        '<div class="bars" aria-hidden="true">' + pts.map(function (p) { return '<u style="left:' + across(p.t) + '%;bottom:' + up(p.e) + '%"></u>'; }).join('') + line +
+        xs.map(function (v, i) { const end = i === xs.length - 1; return '<em style="left:' + across(v) + '%' + (end ? ';transform:translateX(-100%)' : i ? '' : ';transform:none') + '">' + num(v, 0) + (end ? '\u00a0°C' : '') + '</em>'; }).join('') + '</div>';
+      box.classList.toggle('many', pts.length > 200);
+      const year = String(new Date().getFullYear());
+      thRead(box, {
+        marks: plot.querySelectorAll('u'),
+        near: function (fx, fy) {       // the closest dot on the screen, not on the scale
+          const r = plot.querySelector('.bars').getBoundingClientRect();
+          let best = 0, least = Infinity;
+          pts.forEach(function (p, i) { const a = (across(p.t) / 100 - fx) * r.width, b = (up(p.e) / 100 - fy) * r.height, d = a * a + b * b; if (d < least) { least = d; best = i; } });
+          return best;
+        },
+        say: function (i) {
+          if (i < 0) return pts.length === 1 ? (es ? 'Un trayecto' : 'One trip') : pts.length + (es ? ' trayectos' : ' trips');
+          const p = pts[i];
+          return thDay(p.d) + (p.d.slice(0, 4) === year ? '' : ' ' + p.d.slice(0, 4)) + ', ' + num(p.t, 1) + '\u00a0°C, ' + num(p.e, 1) + ' {{ eff_unit() }}, ' + num(p.km, 0) + '\u00a0{{ dist_unit() }}';
+        }
+      });
+    });
+    </script>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% if not demo %}
+<script>
+(function () {
+  const es = {{ 'true' if es else 'false' }};
+  const asking = '<p class="rp-no">' + (es ? 'Preguntando al coche…' : 'Asking the car…') + '</p>';
+  const page = document.querySelector('.sk'), split = document.getElementById('sk-split');
+  let last = '';
+  const day = function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  function ask(url) {
+    last = url;
+    split.innerHTML = asking;
+    htmx.ajax('GET', url, { source: split, target: split, swap: 'innerHTML' }).catch(function () {});
+  }
+  function period(key) {
+    const now = new Date();
+    if (key === 'last') return 'api/energy-since-charge';
+    if (key === 'all') return 'api/cumulative-summary';
+    const from = key === 'year' ? new Date(now.getFullYear(), 0, 1) : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+    return 'api/energy-period?start=' + day(from) + '&end=' + day(now);
+  }
+  // an answer that never came is said here, and can be asked for again
+  ['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
+    page.addEventListener(name, function (e) {
+      const box = e.target.closest('.sk-load, #sk-split');
+      if (!box) return;
+      e.stopPropagation();
+      if (box.matches('.sk-load ~ .sk-load')) { box.innerHTML = ''; return; }     // the figure above says it for both
+      box.innerHTML = '<p class="rp-no">' + (es ? 'No se ha podido preguntar.' : 'The question did not get through.') + ' <button type="button" data-again>' + (es ? 'Reintentar' : 'Try again') + '</button></p>';
+    });
+  });
+  page.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-again]')) return;
+    const box = e.target.closest('.sk-load, #sk-split');
+    if (box === split) { ask(last); return; }
+    box.innerHTML = asking;
+    page.querySelectorAll('.sk-load').forEach(function (b) { htmx.trigger(b, 'again'); });
+  });
+  if (!split) return;
+  const form = page.querySelector('.sk-dates form'), from = document.getElementById('ec-start'), to = document.getElementById('ec-end');
+  from.max = to.max = to.value = day(new Date());
+  page.querySelectorAll('[name="sk-p"]').forEach(function (r) { r.addEventListener('change', function () { ask(period(r.value)); }); });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (from.value > to.value) { const a = from.value; from.value = to.value; to.value = a; }
+    page.querySelectorAll('[name="sk-p"]').forEach(function (r) { r.checked = false; });
+    ask('api/energy-period?start=' + from.value + '&end=' + to.value);
+  });
+  document.addEventListener('DOMContentLoaded', function () {
+    const on = page.querySelector('[name="sk-p"]:checked');     // the browser may bring back another one
+    ask(period(on ? on.value : '30'));
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

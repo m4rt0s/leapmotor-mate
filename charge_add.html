@@ -1,0 +1,138 @@
+{# Theme: Charges, adding past charges: two rows, each opening the shared dialog. Same fields and routes as Mate's own forms. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set names = {'HOME': 'En casa', 'AC': 'Pública AC', 'FAST': 'Pública DC', 'HPC': 'Ultrarrápida', 'FREE': 'Pública gratis'} if es
+   else {'HOME': 'At home', 'AC': 'Public AC', 'FAST': 'Public DC', 'HPC': 'Ultra-fast', 'FREE': 'Public, free'} %}
+{% macro top(id, title) %}<header><h2 id="{{ id }}-h">{{ title }}</h2><button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>{% endmacro %}
+{% macro foot() %}<footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="no"></button><button type="submit" class="ok"></button></footer>{% endmacro %}
+{% macro chev() %}<svg class="st-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{% endmacro %}
+<section id="ch-add" class="card mb-6">
+  <button type="button" class="st-row" data-open="ch-one" aria-haspopup="dialog"><svg class="ca-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="pc-lab">{{ t('manual_charge_title') }}</span>{{ chev() }}</button>
+  <button type="button" class="st-row" data-open="ch-csv" aria-haspopup="dialog"><svg class="ca-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/></svg><span class="pc-lab">{{ 'Importar varias cargas' if es else 'Import several charges' }}</span>{{ chev() }}</button>
+</section>
+
+<dialog id="ch-one" class="th-dialog" aria-labelledby="ch-one-h" tabindex="-1" data-save="{{ 'Añadir' if es else 'Add' }}"><form method="dialog" novalidate>
+  {{ top('ch-one', t('manual_charge_title')) }}
+  <div class="body">
+    <div class="two">
+      <label class="f"><span>{{ 'Fecha' if es else 'Date' }}</span><input type="date" name="date" required></label>
+      <label class="f"><span>{{ 'Hora' if es else 'Time' }}</span><input type="time" name="time" value="12:00"></label>
+    </div>
+    <label class="f"><span>{{ 'Energía' if es else 'Energy' }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="energy" maxlength="8" required><i>kWh</i></span></label>
+    <fieldset><legend>{{ 'Tipo de carga' if es else 'Charge type' }}</legend>
+      <div class="pick">{% for key in charge_types %}<label><input type="radio" name="charge_type" value="{{ key }}"{% if loop.first %} checked{% endif %}><span>{{ names.get(key, charge_types[key].label) }}</span></label>{% endfor %}</div></fieldset>
+    <label class="f" data-paid><span>{{ 'Precio pagado (opcional)' if es else 'Price paid (optional)' }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="cost" maxlength="10"><i>{{ currency.symbol }}</i></span>
+      <small>{{ 'Si lo dejas vacío, la carga queda sin precio. Si no pagaste nada, escribe 0.' if es else 'Left empty, the charge has no price. If you paid nothing, type 0.' }}</small></label>
+    {% if charges_have_odometer %}<label class="f"><span>{{ 'Cuentakilómetros (opcional)' if es else 'Odometer (optional)' }}</span><span class="unit"><input type="text" inputmode="numeric" autocomplete="off" name="odometer" maxlength="9"><i>{{ dist_unit() }}</i></span></label>{% endif %}
+  </div>
+  {{ foot() }}
+</form></dialog>
+
+<dialog id="ch-csv" class="th-dialog" aria-labelledby="ch-csv-h" tabindex="-1" data-save="{{ 'Importar' if es else 'Import' }}" data-busy="{{ 'Importando…' if es else 'Importing…' }}"><form method="dialog" novalidate>
+  {{ top('ch-csv', 'Importar varias cargas' if es else 'Import several charges') }}
+  <div class="body">
+    <p class="ca-how">{{ 'Descarga la plantilla, escribe una carga en cada fila y elige aquí el archivo. También vale el CSV que exporta esta página. Una carga que ya está no se duplica.' if es else 'Download the template, type one charge per row and choose the file here. The CSV this page exports works too. A charge already here is not added twice.' }}</p>
+    <a class="ca-get" href="api/charges/import-template.csv" download>{{ 'Descargar la plantilla' if es else 'Download the template' }}</a>
+    <div class="f"><label class="ca-file"><input type="file" name="file" accept=".csv,text/csv" aria-describedby="ch-csv-name"><span>{{ 'Elegir archivo' if es else 'Choose a file' }}</span></label><input type="hidden" name="picked"><span id="ch-csv-name" class="ca-name">{{ 'Ningún archivo elegido' if es else 'No file chosen' }}</span></div>
+    <details class="ca-cols"><summary>{{ 'Qué va en cada columna' if es else 'What goes in each column' }}</summary>
+      <dl>{% for col, text in ([('date', 'Fecha, con hora si la sabes: 2026-03-14 21:30'), ('energy_kwh', 'Energía cargada, en kWh'), ('cost', 'Precio pagado (opcional)'), ('type', 'AC o DC. Vacío cuenta como AC'), ('start_soc', 'Batería al empezar, en % (opcional)'), ('end_soc', 'Batería al acabar, en % (opcional)'), ('end', 'Fecha y hora del final (opcional)'), ('odometer_km', 'Cuentakilómetros, siempre en km (opcional)')] if es else
+        [('date', 'Date, with the time if you know it: 2026-03-14 21:30'), ('energy_kwh', 'Energy charged, in kWh'), ('cost', 'Price paid (optional)'), ('type', 'AC or DC. Empty counts as AC'), ('start_soc', 'Battery at the start, in % (optional)'), ('end_soc', 'Battery at the end, in % (optional)'), ('end', 'Date and time it ended (optional)'), ('odometer_km', 'Odometer, always in km (optional)')]) %}<div><dt>{{ col }}</dt><dd>{{ text }}</dd></div>{% endfor %}</dl></details>
+    <div class="ca-out" role="status"></div>
+  </div>
+  {{ foot() }}
+</form></dialog>
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, s = function (a, b) { return es ? a : b; }, from = null;
+  var one = document.getElementById('ch-one'), csv = document.getElementById('ch-csv'), form = one.querySelector('form'), file = csv.querySelector('[name="file"]'), out = csv.querySelector('.ca-out'), changed = false;
+  // '' when empty, null when it is not a number; Spanish thousands with a dot are thousands
+  function num(v, whole) { v = v.trim(); if (es && (whole ? /^\d{1,3}(\.\d{3})+$/ : /^\d{1,3}(\.\d{3})+,\d*$/).test(v)) v = v.replace(/\./g, ''); return v === '' ? '' : /^(\d+([.,]\d*)?|[.,]\d+)$/.test(v) ? +v.replace(',', '.') : null; }
+  function pad(n) { return ('0' + n).slice(-2); }
+  function now() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function free() { return form.elements.charge_type.value === 'FREE'; }
+  function fit() { form.querySelector('[data-paid]').hidden = free(); }
+  // the page is drawn again with the charge in every total; what happened is said once it is back
+  function again(text, url) { sessionStorage.setItem('ch-told', text); if (url) location.href = new URL(url, document.baseURI); else location.reload(); return new Promise(function () {}); }
+  function post(url, body, htmlToo) {
+    return fetch(url, { method: 'POST', body: body, signal: AbortSignal.timeout(60000) }).then(function (r) { return r.text().then(function (h) {
+      var doc = new DOMParser().parseFromString(h, 'text/html').body;
+      if (!r.ok) throw new Error(r.status === 400 && doc.textContent.replace(/[✗⚠]/g, '').trim() || s('Mate no ha podido guardarlo. Inténtalo otra vez.', 'Mate could not save it. Try again.'));
+      return doc;
+    }); });
+  }
+  var ways = {
+    'ch-one': thDialog(one, {
+      check: function (f) {
+        var e = f.elements, d = e.date, kwh = num(e.energy.value), cost = num(e.cost.value), km = e.odometer ? num(e.odometer.value, true) : '';
+        if (!d.value) return { text: s('Falta la fecha.', 'The date is missing.'), field: d };
+        if (d.value < '2000-01-01' || d.value.length > 10) return { text: s('Revisa el año.', 'Check the year.'), field: d };
+        if (d.value + 'T' + (e.time.value || '12:00') > now()) return { text: s('La carga no puede ser futura.', 'The charge cannot be in the future.'), field: d.value > now().slice(0, 10) ? d : e.time };
+        if (kwh === '') return { text: s('Falta la energía.', 'The energy is missing.'), field: e.energy };
+        if (kwh === null) return { text: s('Escribe solo el número, por ejemplo 12,5.', 'Type just the number, for example 12.5.'), field: e.energy };
+        if (!(kwh > 0 && kwh <= 250)) return { text: s('Tiene que ser mayor que 0 y no pasar de 250 kWh.', 'It must be more than 0 and at most 250 kWh.'), field: e.energy };
+        if (!free() && cost === null) return { text: s('Escribe solo el número, por ejemplo 8,10.', 'Type just the number, for example 8.10.'), field: e.cost };
+        if (km === null || km === 0) return { text: s('Escribe solo el número, por ejemplo 18450.', 'Type just the number, for example 18450.'), field: e.odometer };
+        return '';
+      },
+      save: function (f) {
+        var e = f.elements, b = new URLSearchParams(new FormData(f)), day = e.date.value;
+        b.set('energy', num(e.energy.value)); b.set('cost', free() ? 0 : num(e.cost.value)); if (e.odometer) b.set('odometer', num(e.odometer.value, true));
+        return post('api/charges/manual', b).then(function () {
+          var said = new Date(day + 'T12:00').toLocaleDateString(es ? 'es-ES' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/ de /g, ' ').replace('.', '');
+          // the list opens on the last 30 days: an older charge is shown in its month
+          return again(s('Carga del ' + said + ' añadida', 'Charge of ' + said + ' added'), Date.now() - new Date(day + 'T12:00') > 29 * 864e5 ? 'charges?month=' + day.slice(0, 7) : '');
+        });
+      },
+      back: function () { return from; }
+    }),
+    'ch-csv': thDialog(csv, {
+      check: function () { return file.files.length ? '' : { text: s('Elige primero el archivo.', 'Choose the file first.'), field: file }; },
+      save: function () {
+        var b = new FormData(); b.append('file', file.files[0]); out.replaceChildren();
+        return post('api/charges/import', b).then(function (doc) {
+          var lines = [].map.call(doc.querySelectorAll('li'), function (l) { return words(l.textContent); }), box = doc.querySelector('div'); if (box) box.remove();
+          var good = [].filter.call(doc.querySelectorAll('span'), function (n) { return /22c55e/.test(n.getAttribute('style') || ''); }).map(function (n) { return n.textContent.replace(/[✓·]/g, '').trim(); }).map(count).join('. ');
+          if (good) changed = true;
+          if (good && !lines.length) return again(good);
+          if (lines.length) {
+            if (good) { var p = document.createElement('p'); p.textContent = good + '.'; out.append(p); }
+            var ul = document.createElement('ul'); lines.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.append(li); }); out.append(ul);
+            file.value = ''; picked();
+            throw new Error(s('Hay filas que no se han importado. Corrígelas y elige el archivo otra vez.', 'Some rows were not imported. Correct them and choose the file again.'));
+          }
+          throw new Error(/\d/.test(doc.textContent) ? s('Todas estas cargas ya estaban. No hay nada que añadir.', 'All these charges were already here. Nothing to add.') : s('No hay ninguna carga en el archivo.', 'There is no charge in the file.'));
+        });
+      },
+      back: function () { return from; }
+    })
+  };
+  // Mate writes "Importada(s) 1 carga(s)."
+  function count(text) {
+    var n = (text.match(/\d+/) || [''])[0], filled = /ya estaban|filled|complet/i.test(text);
+    if (!es || !n) return text.replace(/\.$/, '');
+    return n === '1' ? (filled ? '1 carga completada con datos nuevos' : '1 carga importada') : n + (filled ? ' cargas completadas con datos nuevos' : ' cargas importadas');
+  }
+  // the reasons come in English, whatever the language
+  function words(text) {
+    if (!es) return text.charAt(0).toUpperCase() + text.slice(1);
+    var m = text.match(/^line (\d+): ([\s\S]+)$/), it = m ? m[2] : text, v = (it.match(/'([^']*)'/) || ['', ''])[1];
+    var why = [[/^needs at least/, 'falta la fecha o la energía'], [/^bad date/, 'la fecha «' + v + '» no se entiende. Escríbela como 2026-03-14 21:30'], [/^date .* future/, 'la fecha «' + v + '» es futura'],
+      [/^energy_kwh .* not a number/, 'la energía «' + v + '» no es un número'], [/^energy_kwh/, 'la energía tiene que ser mayor que 0 y no pasar de 250 kWh'], [/^cost .* not a number/, 'el precio «' + v + '» no es un número'], [/^cost/, 'el precio no puede ser negativo'],
+      [/^type/, 'el tipo «' + v + '» no vale. Pon AC o DC'], [/^start_soc/, 'la batería al empezar tiene que ir de 0 a 100'], [/^end_soc/, 'la batería al acabar tiene que ir de 0 a 100'], [/^end .* before/, 'el final es anterior al principio'], [/^end/, 'el final «' + v + '» no se entiende. Escríbelo como 2026-03-14 21:30'], [/^odometer/, 'los kilómetros no valen']].find(function (w) { return w[0].test(it); });
+    return (m ? 'Fila ' + m[1] + ': ' : '') + (why ? why[1] : it) + '.';
+  }
+  function picked() { var n = file.files.length ? file.files[0].name : ''; csv.querySelector('[name="picked"]').value = n; document.getElementById('ch-csv-name').textContent = n || s('Ningún archivo elegido', 'No file chosen'); }
+  file.addEventListener('change', function () { out.replaceChildren(); picked(); });
+  form.addEventListener('change', fit);
+  csv.addEventListener('close', function () { if (changed) location.reload(); });
+  document.getElementById('ch-add').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-open]'); if (!b) return;
+    from = b; var d = document.getElementById(b.dataset.open), f = d.querySelector('form'); f.reset();
+    if (d === one) { f.elements.date.max = now().slice(0, 10); fit(); } else { out.replaceChildren(); picked(); }
+    ways[b.dataset.open]();
+  });
+  var told = sessionStorage.getItem('ch-told');
+  if (told) { sessionStorage.removeItem('ch-told'); thSay(told); }
+});
+</script>

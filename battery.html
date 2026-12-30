@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{# Theme: battery health. Two cards told in the same order (figure, chart, closing row), like the monthly report's.
+   Both figures are long sums, so each card still fetches its own, on Mate's own routes. #}
+{% block title %}{{ t('nav_battery') }} — LeapMotor Mate{% endblock %}
+{% block autorefresh %}0{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% macro load(url) %}<div class="bh-load" hx-get="{{ url }}" hx-trigger="load once, again" hx-swap="innerHTML"><p class="rp-no">{{ 'Calculando…' if es else 'Working it out…' }}</p></div>{% endmacro %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-white">{{ t('battery_title') }}</h1>
+  <p class="text-slate-400 text-sm mt-1">{{ 'Cuánta energía cabe hoy y cuánta se pierde con el coche aparcado' if es else 'How much energy fits today, and how much is lost while parked' }}</p>
+</div>
+<div id="rp" class="bh">
+  <section class="card" aria-labelledby="bh-c">
+    <h2 id="bh-c">{{ 'Capacidad' if es else 'Capacity' }}</h2>
+    {{ load('api/battery-health') }}
+    <p class="bh-row"><span>{{ t('last_full_title') }}</span>
+      {% if last_full %}<a href="charges/{{ last_full.id }}?back={{ 'battery'|urlencode }}">{{ last_full.ended_at|localdate }}</a>
+      {% else %}<b>{{ 'Ninguna todavía' if es else 'None yet' }}</b>{% endif %}</p>
+  </section>
+  <section class="card" aria-labelledby="bh-p">
+    <h2 id="bh-p">{{ 'Aparcado' if es else 'Parked' }}</h2>
+    {{ load('api/battery-vampire') }}
+  </section>
+  <details class="card bh-how">
+    <summary>{{ 'Cómo se calcula' if es else 'How it is worked out' }}</summary>
+    {% if es %}
+    <p>La capacidad sale de dividir la energía que entra en cada carga entre el porcentaje de batería que sube. Las cargas cortas no aparecen. Las de círculo hueco se ven, pero no cuentan: con la batería fría, casi vacía o con el coche encendido la medida engaña. Es una estimación, y mejora con cada carga larga.</p>
+    <p>La pérdida aparcado se mide desde que se apaga el coche hasta que se enciende, sin las cargas. Incluye la climatización puesta a distancia. Si una parada dura varios días, lo perdido se reparte entre ellos.</p>
+    {% else %}
+    <p>Capacity is the energy that goes in during a charge divided by the battery percentage it adds. Short charges are left out. Hollow dots are shown but do not count: with the pack cold, nearly empty, or the car switched on, the reading misleads. It is an estimate, and every long charge makes it better.</p>
+    <p>The parked loss runs from switching the car off to switching it on, charges aside. Climate started remotely is included. When a stop lasts several days, its loss is shared between them.</p>
+    {% endif %}
+  </details>
+</div>
+<script>
+document.addEventListener('htmx:afterSwap', function (e) { if (e.target.matches('.bh-load')) e.target.classList.add('came'); });
+// a sum that did not come says so, and can be asked for again
+['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
+  document.addEventListener(name, function (e) {
+    const box = e.target.closest && e.target.closest('.bh-load');
+    if (!box) return;
+    box.innerHTML = '<p class="rp-no">{{ 'No se ha podido calcular.' if es else 'It could not be worked out.' }} <button type="button">{{ 'Reintentar' if es else 'Try again' }}</button></p>';
+    box.querySelector('button').addEventListener('click', function () { box.innerHTML = '<p class="rp-no">{{ 'Calculando…' if es else 'Working it out…' }}</p>'; htmx.trigger(box, 'again'); });
+  });
+});
+</script>
+{% endblock %}

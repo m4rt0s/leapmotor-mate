@@ -1,0 +1,34 @@
+{# Theme: joining two trips, in the shared dialog. #}
+{% set es = t('charges_title') == 'Cargas' %}
+<dialog id="tj" class="th-dialog" aria-labelledby="tj-h" tabindex="-1" data-save="{{ 'Unir' if es else 'Join' }}" data-busy="{{ 'Uniendo…' if es else 'Joining…' }}"><form method="dialog" novalidate>
+  <header><h2 id="tj-h">{{ 'Unir dos trayectos' if es else 'Join two trips' }}</h2><button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="body"></div>
+  <footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p><button type="button" class="no"></button><button type="submit" class="ok"></button></footer>
+</form></dialog>
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, d = document.getElementById('tj'), body = d.querySelector('.body'), pair = [], from = null;
+  var sorry = es ? 'No se han podido unir. Inténtalo otra vez.' : 'They could not be joined. Try again.';
+  function ask(url, post) { return fetch(url, { method: post ? 'POST' : 'GET', signal: AbortSignal.timeout(post ? 60000 : 20000) }).then(function (r) { if (!r.ok) throw new Error(sorry); return r; }); }
+  var open = thDialog(d, {
+    check: function () { return ''; },
+    // Mate says yes with a header and no with a line of text, both as 200
+    save: function () { return ask('api/trips/merge?a=' + pair[0] + '&b=' + pair[1] + '&gap=90', true).then(function (r) {
+      if (!r.headers.get('HX-Refresh')) throw new Error({{ t('merge_failed')|tojson }});
+      location.href = 'trips?highlight=' + pair[0];
+      return { say: es ? 'Trayectos unidos' : 'Trips joined' };
+    }); },
+    back: function () { return from; }
+  });
+  document.body.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-join]'); if (!b || b.disabled) return;
+    pair = b.dataset.join.split(','); from = b; b.disabled = true;
+    ask('api/trips/merge-preview?a=' + pair[0] + '&b=' + pair[1] + '&gap=90').then(function (r) { return r.text(); }).then(function (h) {
+      if (!h.trim()) throw new Error(sorry);
+      body.innerHTML = h; open();
+    }).catch(function (err) { thSay(thWhy(err)); }).finally(function () { b.disabled = false; });
+  });
+});
+</script>

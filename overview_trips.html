@@ -1,0 +1,17 @@
+{# Theme: Overview, the last trips: the very rows of the Trips page, under their day. #}
+{% set es = t('charges_title') == 'Cargas' %}
+<section class="ov-trips">
+  <div class="ov-head"><h2>{{ t('recent_trips') }}</h2>{% if recent_trips %}<a href="trips">{{ 'Ver todos' if es else t('view_all')|replace('→', '')|trim }}</a>{% endif %}</div>
+  {% if recent_trips %}
+  <div id="recent" data-recent-trips>
+    {% for day, trips in recent_trips|groupby('date_label', default='')|sort(attribute='1.0.started_at', reverse=true) %}
+    {% if day %}<h2 class="day">{{ day }}</h2>{% endif %}
+    <div class="space-y-1">
+      {% for trip in trips %}{% set _ = trip.update({'date_label': none}) %}{% with back = "." %}{% include "partials/trip_row.html" %}{% endwith %}{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="ov-card ov-empty">{{ t('no_trips') }}</p>
+  {% endif %}
+</section>

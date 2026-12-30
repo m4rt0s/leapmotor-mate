@@ -1,0 +1,11 @@
+{# Theme: the trip that would come out of joining two; fills the dialog of trip_join.html. #}
+{% set es = t('charges_title') == 'Cargas' %}
+<img src="api/trips/merge-route.svg?a={{ a }}&b={{ b }}" alt="{{ 'Recorrido de los dos trayectos' if es else 'Route of both trips' }}">
+<dl>
+  <div><dt>{{ t('distance') }}</dt><dd>{{ (g.distance_km or 0) | dist(1) }}</dd></div>
+  <div><dt>{{ t('driving_only')|capitalize }}</dt><dd>{{ (g.duration_min or 0)|int }} min</dd></div>
+  {% if g.stop_min %}<div><dt>{{ t('merge_stop')|capitalize }}</dt><dd>{{ g.stop_min }} min</dd></div>{% endif %}
+  {% if g.start_soc is not none and g.end_soc is not none %}<div><dt>{{ 'Batería' if es else 'Battery' }}</dt><dd>{{ g.start_soc|dec(0) }} → {{ g.end_soc|dec(0) }} %</dd></div>{% endif %}
+  {% if g.efficiency_kwh_100km %}<div><dt>{{ 'Consumo' if es else t('avg_efficiency') }}</dt><dd>{{ g.efficiency_kwh_100km | eff }}</dd></div>{% endif %}
+</dl>
+<p>{{ 'Podrás separarlos después, desde su fila.' if es else 'You can separate them later, from their row.' }}</p>

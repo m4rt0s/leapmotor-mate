@@ -1,0 +1,23 @@
+{# Theme: Charges, "Now": the charge in progress in words and three figures. Nothing at all when the car is not plugged in. Polled. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set charging = status and status.charging %}
+{% set plugged = status and status.cable_connected %}
+<span id="charging-state" data-session="{{ session.id if session else '' }}" data-plug="{{ '' if not status or status.cable_connected is none else 1 if plugged else 0 }}" hidden></span>
+{% if charging or plugged %}
+{% set now = theme_charge_now(status, session) %}
+{% set finish = charge_finish(status) if charging else none %}
+<div class="cn-state{% if charging %} cn-on{% endif %}">
+  {% if charging %}<h3>{{ 'Cargando' if es else 'Charging' }}{% if status.charge_power_kw %} {{ 'a' if es else 'at' }} {{ status.charge_power_kw|dec(1) }} kW{% endif %}</h3>
+  {% else %}<h3>{% if status.charge_completed %}{{ 'Carga completa' if es else 'Charge complete' }}{% else %}{{ 'Enchufado, sin cargar' if es else 'Plugged in, not charging' }}{% endif %}</h3>{% endif %}
+  {# an old reading says how old it is; the minutes left would be wrong #}
+  {% if now.stale_s %}<p class="old">{{ 'Último dato' if es else 'Last reading' }} {{ ago(now.stale_s) }}</p>{% endif %}
+</div>
+{% if charging and session %}
+<dl class="cn-figs">
+  {% if now.kwh is defined and now.kwh is not none %}<div><dt>{{ 'Cargado' if es else 'Added' }}</dt><dd>+{{ now.kwh|dec(1) }}<small> kWh</small></dd><dd class="sub">{{ 'desde el' if es else 'from' }} {{ session.start_soc|dec(1) }} %</dd></div>{% endif %}
+  <div><dt>{{ 'Empezó' if es else 'Started' }}</dt><dd>{{ session.started_at[11:16] }}</dd>{% if now.minutes %}<dd class="sub">{{ 'hace' if es else '' }} {{ fmt_dur(now.minutes) }}{{ '' if es else ' ago' }}</dd>{% endif %}</div>
+  {% if finish %}<div><dt>{{ 'Acaba' if es else 'Ends' }}</dt><dd>{{ finish }}</dd><dd class="sub">{{ 'aproximado' if es else 'about' }}</dd></div>{% endif %}
+  {% if status.remaining_charge_min and not now.stale_s %}<div><dt>{{ 'Queda' if es else 'Left' }}</dt><dd>{{ fmt_dur(status.remaining_charge_min) }}</dd></div>{% endif %}
+</dl>
+{% endif %}
+{% endif %}

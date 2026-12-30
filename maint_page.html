@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{# Theme: Maintenance. The content is redrawn after each change; the dialogs live outside it. #}
+{% block title %}{{ m.title }} — LeapMotor Mate{% endblock %}
+{% block autorefresh %}0{% endblock %}
+{% block content %}
+{% set es = m.log_btn == 'Registrar' %}
+{% macro top(id, title) %}<header><h2 id="{{ id }}-h">{{ title }}</h2><button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>{% endmacro %}
+{% macro foot(del) %}<footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p>{% if del %}<button type="button" class="del"></button>{% endif %}<button type="button" class="no"></button><button type="submit" class="ok"></button></footer>{% endmacro %}
+{% macro when() %}<div class="two">
+      <label class="f"><span>{{ m.date }}</span><input type="date" name="date" max="{{ today }}" required></label>
+      <label class="f"><span>{{ 'Kilómetros' if es else t('distance') }} ({{ 'opcional' if es else 'optional' }})</span><span class="unit"><input type="text" inputmode="numeric" autocomplete="off" name="km" maxlength="9"><i>{{ dist_unit }}</i></span></label>
+    </div>
+    <small class="mt-km">{{ 'Sin kilómetros se usan los que leyó Mate ese día.' if es else 'With no distance, the one Mate read that day is used.' }}</small>
+    <label class="f"><span>{{ 'Coste (opcional)' if es else t('registry_cost') }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="cost" maxlength="12"><i>{{ currency.symbol }}</i></span></label>
+    <label class="f"><span>{{ 'Nota (opcional)' if es else m.note }}</span><input type="text" name="note" maxlength="200" autocomplete="off"></label>{% endmacro %}
+<div id="maint-content">
+  {% include "partials/maintenance_content.html" %}
+</div>
+
+<dialog id="mt-log" class="th-dialog" aria-labelledby="mt-log-h" tabindex="-1"><form method="dialog" novalidate>
+  {{ top('mt-log', '') }}
+  <div class="body">
+    {{ when() }}
+    <fieldset class="mt-jobs"><legend>{{ 'Trabajos hechos' if es else t('visit_items') }}</legend><div></div></fieldset>
+  </div>
+  {{ foot(true) }}
+</form></dialog>
+
+<dialog id="mt-event" class="th-dialog" aria-labelledby="mt-event-h" tabindex="-1"><form method="dialog" novalidate>
+  {{ top('mt-event', 'Añadir al historial' if es else t('registry_add')) }}
+  <div class="body">
+    <label class="f"><span>{{ 'Qué ha pasado' if es else t('registry_kind') }}</span><select name="kind">{% for k in event_kinds %}<option value="{{ k }}">{{ t('event_' ~ k) }}</option>{% endfor %}</select></label>
+    {{ when() }}
+  </div>
+  {{ foot(false) }}
+</form></dialog>
+
+<dialog id="mt-base" class="th-dialog" aria-labelledby="mt-base-h" tabindex="-1"><form method="dialog" novalidate>
+  {{ top('mt-base', 'Entrega del coche' if es else m.baseline_set) }}
+  <div class="body"><div class="two">
+    <label class="f"><span>{{ m.date }}</span><input type="date" name="date" max="{{ today }}" required></label>
+    <label class="f"><span>{{ 'Kilómetros ese día' if es else m.baseline_km }}</span><span class="unit"><input type="text" inputmode="numeric" autocomplete="off" name="km" maxlength="9"><i>{{ dist_unit }}</i></span></label></div>
+    <small class="mt-km">{{ 'Los plazos de cada revisión se cuentan desde aquí.' if es else m.baseline_km_hint }}</small></div>
+  {{ foot(false) }}
+</form></dialog>
+
+<dialog id="mt-tyre" class="th-dialog" aria-labelledby="mt-tyre-h" tabindex="-1"><form method="dialog" novalidate>
+  {{ top('mt-tyre', 'Kilómetros antes de Mate' if es else t('tyre_prior_title')) }}
+  <div class="body"><div class="two">{% for key in ('winter', 'summer') %}
+    <label class="f"><span>{{ t('tyre_set_' ~ key) }}</span><span class="unit"><input type="text" inputmode="numeric" autocomplete="off" name="{{ key }}" maxlength="9"><i>{{ dist_unit }}</i></span></label>{% endfor %}</div></div>
+  {{ foot(false) }}
+</form></dialog>
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ es|tojson }}, TODAY = {{ today|tojson }}, box = document.getElementById('maint-content'), from = '';
+  var $ = function (s, r) { return (r || document).querySelector(s); }, s = function (a, b) { return es ? a : b; };
+  // '' when empty, null when it is not a number; Spanish thousands with a dot are thousands
+  function num(v) { v = v.trim(); if (es && /^\d{1,3}(\.\d{3})+(,\d*)?$/.test(v)) v = v.replace(/\./g, ''); return v === '' ? '' : /^(\d+([.,]\d*)?|[.,]\d+)$/.test(v) ? String(+v.replace(',', '.')) : null; }
+  function day(f) { var d = f.elements.date; return !d.value ? { text: s('Falta la fecha.', 'The date is missing.'), field: d } : d.value > TODAY ? { text: s('La fecha no puede ser futura.', 'The date cannot be in the future.'), field: d } : ''; }
+  function plain(f, names) { for (var i = 0; i < names.length; i++) if (num(f.elements[names[i]].value) === null) return { text: s('Escribe solo el número.', 'Type just the number.'), field: f.elements[names[i]] }; return ''; }
+  // Mate answers 200 with the page, also when it refused: then the reason is in it and nothing is redrawn
+  function send(url, body) {
+    return fetch(url, { method: 'POST', body: body, signal: AbortSignal.timeout(20000) }).then(function (r) { if (!r.ok) throw new Error(s('No se ha podido guardar. Inténtalo otra vez.', 'It could not be saved. Try again.')); return r.text(); }).then(function (h) {
+      var bad = $('.mt-error', new DOMParser().parseFromString(h, 'text/html')); if (bad) throw new Error(bad.textContent);
+      box.innerHTML = h; htmx.process(box);
+    });
+  }
+  function form(f, names) { var b = new URLSearchParams(new FormData(f)); names.forEach(function (n) { b.set(n, num(f.elements[n].value)); }); return b; }
+  function back() { return $(from, box); }
+  var d = $('#mt-log'), log = $('form', d), list = $('.mt-jobs', d), one = null;
+  var logged = thDialog(d, {
+    check: function (f) { return day(f) || plain(f, ['km', 'cost']) || (f.querySelector('[name="service_type"]:checked, [name="service_type"][type="hidden"]') ? '' : { text: s('Marca al menos un trabajo.', 'Tick at least one job.'), field: list }); },
+    save: function (f) { return send('api/maintenance/visit', form(f, ['km', 'cost'])); }, back: back,
+    remove: function () { return send('api/maintenance/unlog', new URLSearchParams({ service_type: one })); },
+    removeText: s('Borrar el último', 'Delete the last one'), removeAsk: s('¿Borrar el último registro de esta pieza?', 'Delete the last entry of this part?'), removeSure: s('Sí, borrar', 'Yes, delete'), removed: s('Registro borrado', 'Entry deleted')
+  });
+  var others = {
+    'mt-event': thDialog($('#mt-event'), { check: function (f) { return day(f) || plain(f, ['km', 'cost']); }, save: function (f) { return send('api/maintenance/event', form(f, ['km', 'cost'])); }, back: back }),
+    'mt-base': thDialog($('#mt-base'), { check: function (f) { return day(f) || plain(f, ['km']) || (f.elements.km.value.trim() ? '' : { text: s('Escribe los kilómetros. Si era nuevo, pon 0.', 'Type the distance. For a new car, 0.'), field: f.elements.km }); }, save: function (f) { return send('api/maintenance/baseline', form(f, ['km'])); }, back: back }),
+    'mt-tyre': thDialog($('#mt-tyre'), { check: function (f) { return plain(f, ['winter', 'summer']); }, save: function (f) { return send('api/maintenance/tyre-prior', form(f, ['winter', 'summer'])); }, back: back })
+  };
+  function add(to, job, ticked) {
+    var l = document.createElement('label'), i = document.createElement('input'), n = document.createElement('span');
+    l.className = 'tick'; i.type = 'checkbox'; i.name = 'service_type'; i.value = job.id; i.defaultChecked = ticked; n.textContent = job.name; l.append(i, n); to.append(l);
+  }
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-log], [data-open]'), now, f; if (!b) return;
+    if (b.dataset.open) {
+      from = '[data-open="' + b.dataset.open + '"]'; now = JSON.parse($('#mt-now').textContent); f = $('#' + b.dataset.open + ' form'); f.reset();
+      if (f.elements.date) f.elements.date.value = b.dataset.open === 'mt-base' ? now.date : TODAY;
+      if (b.dataset.open === 'mt-base') f.elements.km.value = now.km;
+      if (b.dataset.open === 'mt-tyre') { f.elements.winter.value = now.winter || ''; f.elements.summer.value = now.summer || ''; }
+      return others[b.dataset.open]();
+    }
+    var jobs = JSON.parse(b.dataset.log), single = !b.classList.contains('mt-all-btn'), into = $('div', list);
+    from = single ? '[data-log][data-title="' + CSS.escape(b.dataset.title) + '"]' : '.mt-all-btn'; one = single ? jobs[0].id : null;
+    into.replaceChildren(); list.hidden = single; log.reset(); log.elements.date.value = TODAY; $('#mt-log-h').textContent = b.dataset.title; $('.del', d).hidden = !('logged' in b.dataset);
+    if (single) { var h = document.createElement('input'); h.type = 'hidden'; h.name = 'service_type'; h.value = one; into.append(h); }
+    else [['replace', s('Se cambia', 'Replaced')], ['check', s('Se revisa', 'Checked')]].forEach(function (k) {
+      var mine = jobs.filter(function (j) { return j.kind === k[0]; }); if (!mine.length) return;
+      var p = document.createElement('p'); p.textContent = k[1]; into.append(p); mine.forEach(function (j) { add(into, j, true); });
+    });
+    logged();
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{# Theme: the Map on the same MapLibre style as a trip, a charge and the report. One choice of what is seen, the car always there. #}
+{% block autorefresh %}0{% endblock %}
+{% block title %}{{ t('nav_map') }} — LeapMotor Mate{% endblock %}
+{% block content_width %}{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+<div class="mb-5">
+  <h1 class="text-xl font-bold text-white">{{ t('map_title') }}</h1>
+  <p class="text-sm text-slate-400 mt-1">{{ 'Tus rutas, los sitios a los que más vas y dónde has cargado.' if es else t('map_subtitle') }}</p>
+</div>
+<div class="mp-bar">
+  {% if track %}
+  <div class="mp-views" role="group" aria-label="{{ 'Qué se ve en el mapa' if es else 'What the map shows' }}">
+    {% for key, icon, name, n in [('all', 'map', 'Todo' if es else 'All', 1), ('routes', 'trips', 'Rutas' if es else 'Routes', 1),
+                                  ('places', 'pin', 'Sitios' if es else 'Places', places|length), ('stations', 'bolt', 'Cargas' if es else 'Charges', stations|length)] if n %}
+    <button type="button" data-view="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}"><i class="mi mi-{{ icon }}" aria-hidden="true"></i><span>{{ name }}</span></button>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <details class="mp-more">
+    <summary aria-label="{{ 'Opciones del mapa' if es else 'Map options' }}"><i class="mi mi-gear" aria-hidden="true"></i><span>{{ 'Opciones' if es else 'Options' }}</span></summary>
+    <div>
+      <form method="post" action="api/settings/map-trip-count"><label for="map-trip-n">{{ 'Trayectos que se dibujan' if es else t('map_trip_count_label') }}</label>
+        <input id="map-trip-n" type="number" name="trips" min="0" step="1" inputmode="numeric" value="{{ trips_shown }}" onchange="this.value = this.value === '' ? 0 : this.value; this.form.submit()"></form>
+      <form method="post" action="api/settings/map-station-count"><label for="map-top-n">{{ 'Sitios de carga' if es else t('map_station_count_label') }}</label>
+        <input id="map-top-n" type="number" name="top_n" min="0" step="1" inputmode="numeric" value="{{ stations_top_n }}" onchange="this.value = this.value === '' ? 0 : this.value; this.form.submit()"></form>
+      <p>{{ '0 los muestra todos.' if es else '0 shows them all.' }}</p>
+    </div>
+  </details>
+</div>
+{% if track %}
+<div id="mp-map" class="ch-map" role="region" aria-label="{{ t('map_title') }}"></div>
+<script type="application/json" id="mp-data">{{ {'track': track, 'places': places, 'stations': stations, 'car': last_position or none, 'es': es}|tojson }}</script>
+{% else %}
+<div class="card mp-none">{{ ('Ninguno de los trayectos elegidos tiene posición. Sube el número en Opciones.' if trips_shown else 'Aquí saldrán tus rutas después del primer trayecto.') if es else (t('map_no_data_filtered') if trips_shown else t('map_no_data')) }}</div>
+{% endif %}
+{% endblock %}

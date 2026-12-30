@@ -1,0 +1,63 @@
+{# Theme: Wallbox. What it is doing now, how much of what it gives reaches the battery, and the home charges one by one,
+   each a way into its own page. #}
+{% extends "base.html" %}
+{% block autorefresh %}0{% endblock %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% block title %}Wallbox — LeapMotor Mate{% endblock %}
+{% block content %}
+<header class="wb-title">
+  <h1>{{ t('wallbox_title') }}</h1>
+  {% if wb_active_profile_name %}<p>{{ wb_active_profile_name }}</p>{% endif %}
+</header>
+{% if not configured %}
+<section class="card rp-none">
+  <h2>{{ 'El wallbox no está conectado' if es else 'The wallbox is not connected' }}</h2>
+  <p>{{ 'Sus datos llegan por Home Assistant.' if es else 'Its data comes through Home Assistant.' }} <a href="settings#wallbox">{{ 'Conectarlo en Ajustes' if es else 'Connect it in Settings' }}</a></p>
+</section>
+{% else %}
+<div id="rp" class="wb">
+  <section class="card" aria-labelledby="wb-n">
+    <h2 id="wb-n">{{ 'Ahora' if es else 'Now' }}</h2>
+    <div id="wb-live" hx-get="api/wallbox/live" hx-trigger="load, every 10s" hx-swap="innerHTML"><p class="rp-no">{{ 'Leyendo el wallbox…' if es else 'Reading the wallbox…' }}</p></div>
+    <div id="wb-max" hx-get="api/wallbox/control" hx-trigger="load" hx-swap="innerHTML"></div>
+  </section>
+
+  <section class="card" aria-labelledby="wb-e">
+    <h2 id="wb-e">{{ 'Del wallbox a la batería' if es else 'From the wallbox to the battery' }}</h2>
+    {% if not totals.counted %}
+    <p class="rp-no">{{ 'Saldrá con la primera carga en casa que mida el wallbox.' if es else 'It will show with the first home charge the wallbox measures.' }}</p>
+    {% else %}
+    <div class="wb-pair"><div class="ch-hero">
+      {% if totals.eff is none %}<strong class="wb-say">{{ 'Las dos medidas no cuadran' if es else 'The two readings do not match' }}</strong>
+      {% else %}<strong>{{ totals.eff|dec(0) }}<small> %</small></strong><span>{{ 'de lo que da el wallbox llega a la batería' if es else 'of what the wallbox gives reaches the battery' }}</span>{% endif %}
+    </div>
+    <dl class="rp-figures">
+      <div><dt>{{ 'Dio el wallbox' if es else 'Wallbox gave' }}</dt><dd>{{ totals.ac|dec(1) }}<small>kWh</small></dd></div>
+      <div><dt>{{ 'Llegó' if es else 'Arrived' }}</dt><dd>{{ totals.dc|dec(1) }}<small>kWh</small></dd></div>
+      {% if totals.eff is not none and totals.ac > totals.dc %}<div><dt>{{ 'Se perdió' if es else 'Lost' }}</dt><dd>{{ (totals.ac - totals.dc)|dec(1) }}<small>{{ 'kWh al cargar' if es else 'kWh charging' }}</small></dd></div>{% endif %}
+    </dl></div>
+    <p class="sk-note wb-foot">{% if es %}{{ 'De una carga en casa' if totals.counted == 1 else 'De ' ~ totals.counted ~ ' cargas en casa' }}{% if totals.skipped %}. {{ 'Otra no cuenta' if totals.skipped == 1 else 'Otras ' ~ totals.skipped ~ ' no cuentan' }}: falta la medida del wallbox{% endif %}.{% else %}From {{ totals.counted }} home {{ 'charge' if totals.counted == 1 else 'charges' }}{% if totals.skipped %}. {{ totals.skipped }} more left out: no wallbox reading{% endif %}.{% endif %}</p>
+    {% endif %}
+  </section>
+
+  {% if tree %}
+  {% set months = [] %}{% for y in tree %}{% for m in y['months'].values() %}{% set _ = months.append(m) %}{% endfor %}{% endfor %}
+  <section class="card sk-months" aria-labelledby="wb-c">
+    <h2 id="wb-c">{{ 'Cargas en casa' if es else 'Home charges' }}</h2>
+    {% for m in months %}
+    <details{% if loop.first %} open{% endif %}><summary><b>{{ m.label }}</b>{% if months|length > 1 and m.ac %}<span>{{ m.ac|dec(1) }} kWh</span>{% endif %}</summary>
+    <div class="sk-table wb-table" role="table" aria-label="{{ m.label }}">
+      <div role="row" class="head"><span role="columnheader">{{ 'Día' if es else 'Day' }}</span><span role="columnheader">{{ 'Dio el wallbox' if es else 'Wallbox gave' }}</span><span role="columnheader">{{ 'Llegó a la batería' if es else 'Reached the battery' }}</span><span role="columnheader">{{ 'Aprovechado' if es else 'Efficiency' }}</span></div>
+      {% for d in m['days'].values() %}{% for s in d.sessions %}
+      <div role="row"><span role="rowheader"><a href="charges/{{ s.id }}?back=wallbox">{{ d.label.rsplit(' ', 1)[0] if es else d.label }}, {{ s.time }}</a></span>
+        <span role="cell">{% if s.ac_kwh %}{{ s.ac_kwh|dec(1) }} kWh{% else %}<em>{{ 'Sin medida' if es else 'No reading' }}</em>{% endif %}</span>
+        <span role="cell">{% if s.dc_kwh %}{{ s.dc_kwh|dec(1) }} kWh<i> {{ 'a la batería' if es else 'to the battery' }}</i>{% endif %}</span>
+        <span role="cell">{% if s.eff is not none %}{{ s.eff|dec(0) }} %{% endif %}</span></div>
+      {% endfor %}{% endfor %}
+    </div></details>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

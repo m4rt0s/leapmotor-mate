@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{# Theme: Settings. What the family may touch first, what is set up once in dialogs, what is technical folded at the end.
+   Same routes and fields as Mate's own page (theme_settings). A switch or a list saves as it changes; several fields are a row that opens a dialog. #}
+{% block autorefresh %}0{% endblock %}
+{% block title %}{{ t('nav_settings') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% macro s(a, b) %}{{ a if es else b }}{% endmacro %}
+{# 2.0 reads 2; 66.5 reads 66,5 in Spanish #}
+{% macro num(v) %}{% if v is not none and v != '' %}{% set x = '%g'|format(v|float) %}{{ x.replace('.', ',') if es else x }}{% endif %}{% endmacro %}
+{% macro chev() %}<svg class="st-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>{% endmacro %}
+{% macro row(id, name, value, sub='', warn=False) %}<button type="button" class="st-row" data-open="{{ id }}" aria-haspopup="dialog"><span class="pc-lab">{{ name }}<small data-show="{{ id }}-s">{{ sub }}</small></span><span class="st-val" data-show="{{ id }}-v">{% if warn %}<b class="st-warn">{{ value }}</b>{% else %}{{ value }}{% endif %}</span>{{ chev() }}</button>{% endmacro %}
+{% macro sw(field, on, name, sub='', off=False) %}<label class="st-row"><span class="pc-lab">{{ name }}{% if sub %}<small>{{ sub }}</small>{% endif %}</span><input class="pc-sw" type="checkbox" role="switch" name="{{ field }}" value="1"{% if on %} checked{% endif %}{% if off %} disabled{% endif %}></label>{% endmacro %}
+{% macro pick(field, value, options, name, sub='') %}<label class="st-row"><span class="pc-lab">{{ name }}{% if sub %}<small>{{ sub }}</small>{% endif %}</span><select class="cp-mode" name="{{ field }}">{% for v, text in options %}<option value="{{ v }}"{% if v|string == value|string %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro dsw(field, on, name, sub='') %}<label class="pc-row"><span class="pc-lab">{{ name }}{% if sub %}<small>{{ sub }}</small>{% endif %}</span><input class="pc-sw" type="checkbox" role="switch" name="{{ field }}" value="1"{% if on %} checked{% endif %}></label>{% endmacro %}
+{% macro secret(field, name, saved=False, hint='', opt=False) %}<label class="f"><span>{{ name }}</span><input type="password" name="{{ field }}" autocomplete="off" spellcheck="false"{% if saved %} data-saved placeholder="{{ s('Guardado. Escribe otro para cambiarlo' if 'oken' in name else 'Guardada. Escribe otra para cambiarla', 'Saved. Type another to change it') }}"{% elif opt %} placeholder="{{ s('Opcional', 'Optional') }}"{% endif %}>{% if hint %}<small>{{ hint }}</small>{% endif %}</label>{% endmacro %}
+{% macro see(what) %}<label class="tick"><input type="checkbox" data-see><span>{{ what }}</span></label>{% endmacro %}
+{% macro top(id, title, save='', busy='') %}<dialog id="{{ id }}" class="th-dialog" aria-labelledby="{{ id }}-h" tabindex="-1"{% if save %} data-save="{{ save }}"{% endif %}{% if busy %} data-busy="{{ busy }}"{% endif %}><form method="dialog" novalidate><header><h2 id="{{ id }}-h">{{ title }}</h2><button type="button" class="x" aria-label="{{ s('Cerrar', 'Close') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div class="body">{% endmacro %}
+{% macro end(del='', out=False) %}{% if out %}<p class="st-out" role="status"></p>{% endif %}</div><footer><p class="err" role="alert"></p><p class="lose" role="alert" hidden></p>{% if del %}<button type="button" class="del">{{ del }}</button>{% endif %}<button type="button" class="no"></button><button type="submit" class="ok"></button></footer></form></dialog>{% endmacro %}
+{% macro secs(v) %}{% set n = v|float|int %}{{ n ~ ' s' if n < 60 else (n // 60) ~ ' min' if n % 60 == 0 else (n // 60) ~ ' min ' ~ (n % 60) ~ ' s' }}{% endmacro %}
+{% macro times(field, value, list, name, sub) %}{% set now = value|float|int %}<label class="st-row"><span class="pc-lab">{{ name }}<small>{{ sub }}</small></span><select class="cp-mode" name="{{ field }}">{% for v in (list if now in list else (list + [now])|sort) %}<option value="{{ v }}"{% if v == now %} selected{% endif %}>{{ secs(v) }}</option>{% endfor %}</select></label>{% endmacro %}
+
+{% set on, off = ('Encendido', 'Apagado') if es else ('On', 'Off') %}
+{% set prov = settings.get('geocoder_provider', '') %}
+{% set prov_name = {'geoapify': 'Geoapify', 'locationiq': 'LocationIQ', 'tomtom': 'TomTom'}.get(prov, 'OpenStreetMap') %}
+{% set home = settings.get('home_charges_default', '0') %}
+{% set keep = settings.get('positions_retention_days', '0')|string %}
+{% set groups = settings.get('ntfy_groups', []) %}
+
+<div class="mb-5"><h1 class="text-xl font-bold text-white">{{ t('settings_title') }}</h1></div>
+
+<div id="st">
+  <section class="card" aria-labelledby="st-1">
+    <header><h2 id="st-1">{{ s('El coche', 'The car') }}</h2><span class="st-said" role="status"></span></header>
+    {% if vehicle %}
+    <div class="st-row"><span class="pc-lab">{{ t('model') }}</span><span class="st-val">{{ vehicle.car_type }} {{ vehicle.year or '' }}</span></div>
+    <div class="st-row"><span class="pc-lab">{{ s('Bastidor', 'VIN') }}</span><span class="st-val st-vin">{{ vehicle.vin }}</span></div>
+    {% endif %}
+    <div data-save="api/settings/trip-defaults">
+      {{ pick('default_drive_mode', settings.get('default_drive_mode') or '', [('', s('Sin indicar', 'Not set')), ('eco', t('mode_eco')), ('comfort', t('mode_comfort')), ('normal', t('mode_normal')), ('sport', t('mode_sport')), ('custom', t('mode_custom'))], s('Modo de conducción habitual', 'Usual drive mode'), s('Se apunta en cada trayecto nuevo', 'Noted on every new trip')) }}
+      {{ pick('default_one_pedal', settings.get('default_one_pedal') or '', [('', s('Sin indicar', 'Not set')), ('1', s('Activada', 'On')), ('0', s('Desactivada', 'Off'))], s('Conducción con un pedal', 'One-pedal driving')) }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    {{ row('st-cap', s('Capacidad de la batería', 'Battery capacity'), num(capacity_kwh) ~ ' kWh', s('Hay un valor más exacto para este modelo', 'There is a more accurate figure for this model') if superseded_pack else '') }}
+    {% if account_user and vehicle %}{{ row('st-pin', s('PIN del coche', 'Car PIN'), s('Cambiar', 'Change'), s('Hace falta para abrir, cerrar y climatizar', 'Needed to lock, unlock and use the climate')) }}{% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="st-2">
+    <header><h2 id="st-2">{{ s('Cargas y trayectos', 'Charges and trips') }}</h2><span class="st-said" role="status"></span></header>
+    <div data-save="api/settings/home-charges-default" data-ask='{{ {"1": s("Cada carga nueva se apuntará como hecha en casa, y las de casa que no tenían precio lo recibirán. Las públicas las corriges tú.", "Every new charge will be noted as made at home, and home charges without a price will get one. You correct the public ones.")|string, "2": s("Cada carga nueva se apuntará como pública, AC o DC, con su precio. Las ultrarrápidas, las gratuitas y las de casa las corriges tú.", "Every new charge will be noted as public, AC or DC, with its price. You correct ultra-fast, free and home ones.")|string}|tojson }}'>
+      {{ pick('home_charges_default', home, [('0', s('Preguntar', 'Ask me')), ('1', s('En casa', 'At home')), ('2', s('Fuera de casa', 'Away'))], s('Dónde sueles cargar', 'Where you usually charge'), s('Las cargas nuevas se apuntan así', 'New charges are noted this way')) }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    <div data-save="api/settings/charger-locator">
+      {{ sw('charger_locator', settings.charger_locator == '1', s('Nombre de los cargadores públicos', 'Names of public chargers'), s('Envía dónde cargaste a OpenStreetMap; las cargas de casa, no', 'Sends where you charged to OpenStreetMap; never home charges')) }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    <div data-save="api/settings/geocoder">
+      <input type="hidden" name="place_lookup_present" value="1">
+      {{ sw('place_lookup', settings.get('place_lookup') == '1', s('Direcciones de trayectos y cargas', 'Addresses of trips and charges'), s('Envía la salida, la llegada y el lugar de carga a ', 'Sends start, end and charging points to ') ~ prov_name) }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    <div data-save="api/settings/elevation">
+      {{ sw('elevation_enabled', settings.get('elevation_enabled', '1') == '1', s('Altitud y temperatura del trayecto', 'Trip elevation and temperature'), s('Envía el recorrido a Open-Meteo al terminar', 'Sends the route to Open-Meteo when it ends')) }}
+      {{ sw('trip_weather_enabled', settings.get('trip_weather_enabled', '1') != '0', s('Viento y tiempo del trayecto', 'Trip wind and weather'), s('Necesita el ajuste anterior', 'Needs the setting above'), settings.get('elevation_enabled', '1') != '1') }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    <div data-save="api/settings/outside-temp">
+      {{ sw('outside_temp_enabled', settings.get('outside_temp_enabled') == '1', s('Temperatura exterior ahora', 'Outside temperature now'), s('Envía la posición del coche a Open-Meteo', "Sends the car's position to Open-Meteo")) }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    {% if settings.cloud_import_available %}
+    {% set since = settings.cloud_import_months|selectattr(0, 'equalto', settings.cloud_import_from)|list if settings.cloud_import_months else [] %}
+    {{ row('st-cloud', s('Trayectos de la app de Leapmotor', 'Trips from the Leapmotor app'), off if not settings.cloud_import_trips else (s('Desde ', 'Since ') ~ (since[0][1]|lower if es else since[0][1])) if since else s('Solo este mes', 'This month only'), s('Añade los que Mate no vio', 'Adds the ones Mate missed')) }}
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="st-3">
+    <header><h2 id="st-3">{{ s('Avisos en el móvil', 'Phone notifications') }}</h2></header>
+    {% set names = [] %}{% for g in groups %}{% set _ = names.append(t('events_group_' ~ g)) %}{% endfor %}
+    {{ row('st-ntfy', s('Avisos por ntfy', 'Notifications by ntfy'), off if settings.get('ntfy_enabled') != '1' else on if settings.get('ntfy_topic') else s('Falta el tema', 'No topic'), names|join(', ') if settings.get('ntfy_enabled') == '1' and names else s('Puertas, ventanillas, carga y clima, según pasa', 'Doors, windows, charging and climate, as it happens'), settings.get('ntfy_enabled') == '1' and not settings.get('ntfy_topic')) }}
+  </section>
+
+  <section class="card" aria-labelledby="st-4">
+    <header><h2 id="st-4">{{ s('Idioma y formato', 'Language and format') }}</h2><span class="st-said" role="status"></span></header>
+    <div data-save="api/settings/language" data-reload>{{ pick('language', lang, [('en', t('lang_en')), ('it', t('lang_it')), ('fr', t('lang_fr')), ('de', t('lang_de')), ('pl', t('lang_pl')), ('pt-PT', t('lang_pt-PT')), ('nl', t('lang_nl')), ('es', t('lang_es')), ('cs', t('lang_cs')), ('hr', t('lang_hr'))], t('setup_language')) }}<p class="cp-bad" role="alert"></p></div>
+    <div data-save="api/settings/currency" data-reload><label class="st-row"><span class="pc-lab">{{ t('currency_label') }}</span><select class="cp-mode" name="currency">{% for code, c in currencies.items() %}<option value="{{ code }}"{% if code == currency_code %} selected{% endif %}>{{ c.name }} ({{ c.symbol }})</option>{% endfor %}</select></label><p class="cp-bad" role="alert"></p></div>
+    <div data-save="api/settings/units" data-reload>{{ pick('unit_system', unit_system(), [('metric', 'km, °C, bar'), ('imperial_uk', s('millas, °C, psi', 'miles, °C, psi')), ('imperial_us', s('millas, °F, psi', 'miles, °F, psi'))], t('units_label')) }}<p class="cp-bad" role="alert"></p></div>
+    <div data-save="api/settings/timezone" data-reload><label class="st-row"><span class="pc-lab">{{ t('timezone_label') }}<small>{{ s('También decide a qué franja de precio va cada carga', 'It also decides which price band a charge falls in') }}</small></span><select class="cp-mode" name="timezone"><option value=""{% if not timezone_code %} selected{% endif %}>{{ s('Automática', 'Automatic') }}</option>{% for region, zones in timezones.items() %}<optgroup label="{{ region }}">{% for value, label in zones %}<option value="{{ value }}"{% if value == timezone_code %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endfor %}</select></label><p class="cp-bad" role="alert"></p></div>
+  </section>
+
+  <section class="card" aria-labelledby="st-5">
+    <header><h2 id="st-5">{{ s('Copias de seguridad', 'Backups') }}</h2></header>
+    {{ row('st-auto', s('Copia automática', 'Automatic backup'), (s('Cada día a las ', 'Every day at ') ~ '%02d:00'|format(settings.get('auto_backup_hour', '3')|int)) if settings.get('auto_backup_enabled') == '1' else s('Apagada', 'Off'), settings.get('auto_backup_dir', '') if settings.get('auto_backup_enabled') == '1' else '') }}
+    <div class="st-row st-down"><span class="pc-lab">{{ s('Descargar', 'Download') }}<small>{{ s('La copia completa lleva también los ajustes', 'The full copy carries the settings too') }}</small></span>
+      <span class="st-links"><a href="api/export/database" download>{{ s('Copia completa', 'Full copy') }}, {{ num(diag.db_size_mb) }} MB</a><a href="api/export/trips.csv" download>{{ s('Trayectos', 'Trips') }}, CSV</a><a href="api/export/charges.csv" download>{{ s('Cargas', 'Charges') }}, CSV</a></span></div>
+    {{ row('st-rest', s('Restaurar una copia', 'Restore a copy'), '') }}
+  </section>
+
+  <section class="card" id="security" aria-labelledby="st-6">
+    <header><h2 id="st-6">{{ s('Cuenta y acceso', 'Account and access') }}</h2></header>
+    {% if auth_env %}<div class="st-row"><span class="pc-lab">{{ s('Contraseña de Mate', 'Mate password') }}<small>{{ s('Se cambia donde se instaló Mate, en MATE_AUTH_PASSWORD', 'Changed where Mate was installed, in MATE_AUTH_PASSWORD') }}</small></span><span class="st-val">{{ s('Puesta', 'Set') }}</span></div>
+    {% elif auth_enabled %}{{ row('st-pass', s('Contraseña de Mate', 'Mate password'), s('Cambiar', 'Change'), s('La pide el puerto 4000; el panel de Home Assistant, no', 'Port 4000 asks for it; the Home Assistant panel does not') if is_addon else s('Se pide al abrir Mate', 'Asked for when opening Mate')) }}
+    {% else %}{{ row('st-pass', s('Contraseña de Mate', 'Mate password'), s('Sin contraseña', 'No password'), s('Si has abierto el puerto 4000, cualquiera en tu red puede entrar por ahí', 'If you opened port 4000, anyone on your network can get in there') if is_addon else s('Cualquiera en tu red puede entrar en Mate y abrir el coche', 'Anyone on your network can open Mate and unlock the car'), not is_addon) }}{% endif %}
+    {% if not env_login %}
+    {{ row('st-out', s('Cuenta de Leapmotor', 'Leapmotor account'), s('Cerrar sesión', 'Log out'), account_user or '') }}
+    {{ row('st-wipe', s('Borrarlo todo y empezar de cero', 'Erase everything and start over'), '') }}
+    {% elif account_user %}<div class="st-row"><span class="pc-lab">{{ s('Cuenta de Leapmotor', 'Leapmotor account') }}</span><span class="st-val st-vin">{{ account_user }}</span></div>{% endif %}
+  </section>
+
+  <section class="card st-fold" id="wallbox"><details>
+    <summary><h2>{{ s('Conexiones', 'Connections') }}</h2><span>{{ s('Home Assistant, cargador de casa, ABRP y mapas', 'Home Assistant, home charger, ABRP and maps') }}</span>{{ chev() }}</summary><span class="st-said" role="status"></span>
+    {{ row('st-mqtt', 'Home Assistant', off if settings.get('mqtt_enabled') != '1' else on if settings.get('mqtt_broker') else s('Falta el servidor', 'No server'), s('Otro Mate usa el mismo prefijo', 'Another Mate uses the same prefix') if mqtt_collision else s('Publica el coche allí, por MQTT', 'Publishes the car there, over MQTT'), mqtt_collision or (settings.get('mqtt_enabled') == '1' and not settings.get('mqtt_broker'))) }}
+    <div data-save="api/settings/wallbox" data-reload="wallbox">{{ sw('wallbox_enabled', wallbox_enabled, s('Tengo un cargador en casa', 'I have a home charger'), s('Lee sus datos de Home Assistant y añade su página al menú', 'Reads it from Home Assistant and adds its page to the menu')) }}<p class="cp-bad" role="alert"></p></div>
+    {% if wallbox_enabled %}
+    {{ row('st-ha', s('Conexión con el cargador', 'Charger connection'), s('Sin datos', 'Not set') if not (ha_supervisor or ha_has_token) else on, '' if ha_supervisor else ha_url, not (ha_supervisor or ha_has_token)) }}
+    <div data-save="api/settings/wallbox-auto-home" data-ask='{{ {"1": s("Las cargas pendientes que midió el cargador se apuntarán ahora mismo como hechas en casa, con su precio.", "Pending charges the charger measured will be noted as made at home right now, with their price.")|string}|tojson }}'>{{ sw('wallbox_auto_home', settings.wallbox_auto_home == '1', s('Apuntar sola la carga de casa', 'Note home charges by itself'), s('Cuando el cargador midió la energía', 'When the charger measured the energy')) }}<p class="cp-bad" role="alert"></p></div>
+    <div data-show="wb-more">
+      {% if ha_supervisor or ha_has_token %}<details class="st-more"><summary><span class="pc-lab">{{ s('Sensores del cargador', 'Charger sensors') }}</span>{{ chev() }}</summary><div data-load="api/wallbox/entities"></div></details>{% endif %}
+      <details class="st-more"><summary><span class="pc-lab">{{ s('Perfiles guardados', 'Saved profiles') }}<small>{{ s('Para cambiar entre dos cargadores', 'To switch between two chargers') }}</small></span>{{ chev() }}</summary><div data-load="api/settings/wallbox-profiles"></div></details>
+    </div>
+    {% endif %}
+    {{ row('st-abrp', s('ABRP, planificador de rutas', 'ABRP, route planner'), off if settings.get('abrp_enabled') != '1' else on if settings.get('abrp_token_set') else s('Falta el token', 'No token'), s('Falta el token de algún coche', 'A car has no token') if settings.get('abrp_enabled') == '1' and settings.get('abrp_cars_without_token') else s('Le envía la batería y la posición en directo', 'Sends it live battery and position'), settings.get('abrp_enabled') == '1' and (settings.get('abrp_cars_without_token') or not settings.get('abrp_token_set'))) }}
+    {{ row('st-keys', s('Claves de mapas', 'Map keys'), prov_name, s('Opcionales: mejores direcciones y más cargadores', 'Optional: better addresses and more chargers')) }}
+  </details></section>
+
+  <section class="card st-fold"><details>
+    <summary><h2>{{ s('Ajustes técnicos', 'Technical settings') }}</h2><span>{{ s('Los valores de serie valen para casi todos', 'The defaults suit almost everyone') }}</span>{{ chev() }}</summary><span class="st-said" role="status"></span>
+    <div data-save="api/poll-settings">
+      {{ times('poll_parked', settings.get('poll_parked') or 30, [10, 30, 60, 120, 300, 600], s('Consultar el coche aparcado cada', 'Check the parked car every'), s('Más a menudo da datos más frescos', 'More often gives fresher data')) }}
+      {{ times('poll_driving', settings.get('poll_driving') or 10, [10, 15, 20, 30, 60], s('Consultar el coche en marcha cada', 'Check the moving car every'), s('Más a menudo dibuja mejor el recorrido', 'More often draws the route better')) }}
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    <div data-save="api/settings/charger-locator/map-threshold">
+      {% set few = settings.get('map_station_min_sessions', '1')|int %}<label class="st-row"><span class="pc-lab">{{ s('Cargadores que salen en el mapa', 'Chargers shown on the map') }}</span><select class="cp-mode" name="map_station_min_sessions">{% for n in range(1, 11) %}<option value="{{ n }}"{% if n == few %} selected{% endif %}>{{ s('Todos', 'All') if n == 1 else s('Con ' ~ n ~ ' cargas o más', 'With ' ~ n ~ ' charges or more') }}</option>{% endfor %}</select></label>
+      <p class="cp-bad" role="alert"></p>
+    </div>
+    {{ row('st-adv', s('Qué cuenta como carga o como pérdida', 'What counts as a charge or a loss'), s('Seis valores', 'Six values'), (s('El mínimo para detectar una carga pasa de lo que toma este coche: ', 'The minimum to detect a charge is above what this car draws: ') ~ num(charge_floor_peak) ~ ' A') if charge_floor_peak else '') }}
+    {% set years = {'0': s('Siempre', 'Always'), '180': s('6 meses', '6 months'), '365': s('12 meses', '12 months'), '545': s('18 meses', '18 months'), '730': s('24 meses', '24 months')} %}
+    {{ row('st-keep', s('Guardar posiciones y eventos', 'Keep positions and events'), years.get(keep, keep ~ s(' días', ' days'))) }}
+    {% if shell_version and not demo %}
+    <div data-save="api/settings/desktop-autostart">{{ sw('desktop_autostart', settings.get('desktop_autostart') == '1', t('desktop_autostart'), s('Versión de la aplicación: ', 'App version: ') ~ shell_version) }}<p class="cp-bad" role="alert"></p></div>
+    {% if shell_platform == 'macOS' %}<div class="st-row st-down"><span class="pc-lab">{{ t('desktop_remove') }}<small>{{ t('desktop_remove_desc') }}</small></span><button type="button" class="pc-add" hx-post="api/settings/desktop-remove" hx-confirm="{{ t('desktop_remove_confirm') }}" hx-target="#desktop-remove-feedback" hx-swap="innerHTML">{{ t('desktop_remove_btn') }}</button></div><div id="desktop-remove-feedback"></div>{% endif %}
+    {% endif %}
+  </details></section>
+
+  <section class="card st-fold"><details>
+    <summary><h2>{{ s('Diagnóstico', 'Diagnostics') }}</h2><span>{{ s('Para saber qué falla o pedir ayuda', 'To find out what fails or ask for help') }}</span>{{ chev() }}</summary>
+    <div class="st-part" id="st-link"><h3>{{ s('Conexión con el coche', 'Connection to the car') }}</h3>
+      <p>{% if diag.last_poll_age_min is not none %}{% set m = diag.last_poll_age_min|float|int %}{{ s('Última consulta hace ', 'Last checked ') }}{{ m ~ ' min' if m < 120 else (m // 60) ~ ' h' if m < 2880 else (m // 1440) ~ s(' días', ' days') }}{{ '' if es else ' ago' }}{% else %}{{ s('Todavía no se ha consultado', 'Not checked yet') }}{% endif %}</p>
+      <div data-load="api/polling-card"></div></div>
+    <div class="st-part"><h3>{{ s('Registros', 'Logs') }}</h3>
+      <div class="st-links"><button type="button" class="pc-add" hx-get="api/diagnostics/logs?which=poller" hx-target="#diag-output" hx-swap="innerHTML">{{ s('Consultas al coche', 'Car checks') }}</button><button type="button" class="pc-add" hx-get="api/diagnostics/logs?which=web" hx-target="#diag-output" hx-swap="innerHTML">{{ s('Páginas de Mate', 'Mate pages') }}</button></div>
+      <div id="diag-output"></div></div>
+    <div class="st-part"><h3>{{ s('Descargar para pedir ayuda', 'Download to ask for help') }}</h3>
+      <p>{{ s('Sin bastidor, contraseñas ni ubicación: se puede enseñar.', 'Without VIN, passwords or location: safe to share.') }} Mate {{ diag.version }}, {{ diag.counts.trips }} {{ t('trips_title')|lower }}, {{ diag.counts.charges }} {{ t('charges_title')|lower }}.</p>
+      <div class="st-ticks">{% for v, name in [('info', s('Datos del sistema', 'System data')), ('poller', s('Consultas al coche', 'Car checks')), ('web', s('Páginas de Mate', 'Mate pages')), ('signals', s('Lo que dice el coche ahora', 'What the car says now'))] %}<label class="tick"><input type="checkbox" class="diag-part" value="{{ v }}" checked><span>{{ name }}</span></label>{% endfor %}</div>
+      <div class="st-links"><a id="diag-dl" download href="api/diagnostics/bundle?parts=info,poller,web,signals">{{ s('Descargar', 'Download') }}</a></div></div>
+    <div class="st-part"><h3>{{ s('Cargas que faltan', 'Missing charges') }}</h3>
+      <p>{{ s('Busca en el historial las que hizo el coche dormido. Primero las enseña y tú decides.', 'Looks in the history for those made while the car slept. It shows them first and you decide.') }}</p>
+      <div class="st-links"><button type="button" class="pc-add" hx-get="api/diagnostics/missed-charges" hx-target="#missed-result" hx-swap="innerHTML">{{ s('Buscar', 'Search') }}</button></div>
+      <div id="missed-result" hx-confirm="{{ s('¿Añadir estas cargas a tu historial?', 'Add these charges to your history?') }}"></div></div>
+    <div class="st-part"><h3>{{ s('Enlaces de los cargadores', 'Charger links') }}</h3>
+      <p>{{ s('Busca la ficha de los cargadores que solo tienen nombre.', 'Finds the page of chargers that only have a name.') }}</p>
+      <div class="st-links"><button type="button" class="pc-add" data-run="api/settings/charger-locator/backfill">{{ s('Buscar', 'Search') }}</button></div><p class="st-out" role="status"></p></div>
+  </details></section>
+</div>
+
+{{ top('st-cap', s('Capacidad de la batería', 'Battery capacity')) }}
+  <label class="f"><span>{{ s('Capacidad actual', 'Current capacity') }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="battery_capacity_kwh" value="{{ num(capacity_kwh) }}"><i>kWh</i></span><small>{{ s('Con ella se calculan los kWh de trayectos y cargas.', 'The kWh of trips and charges are worked out with it.') }}</small></label>
+  {% if superseded_pack %}<p class="st-hint">{{ s('En este modelo se han medido ', 'This model has been measured at ') }}{{ num(superseded_pack) }} kWh. <button type="button" class="find" data-use="{{ num(superseded_pack) }}">{{ s('Usar ', 'Use ') }}{{ num(superseded_pack) }}</button></p>{% endif %}
+  <p class="st-hint" id="st-measured" role="status" hidden></p>
+  <label class="f"><span>{{ s('Capacidad cuando era nueva', 'Capacity when new') }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="battery_nominal_kwh" value="{{ num(capacity_nominal or capacity_kwh) }}"><i>kWh</i></span><small>{{ s('La salud de la batería se compara con ella.', 'Battery health is compared with it.') }}</small><small class="st-low st-warn" hidden>{{ s('Es menor que la de ahora: la salud saldría por encima del 100 %.', 'It is lower than the one now: health would read above 100%.') }}</small></label>
+{{ end() }}
+
+{% if account_user and vehicle %}
+{{ top('st-pin', s('PIN del coche', 'Car PIN')) }}
+  <p class="st-hint">{{ s('Es el que pusiste en el coche. Si allí lo cambias, escríbelo también aquí.', 'The one you set in the car. If you change it there, type it here too.') }}</p>
+  {% if vehicles and vehicles|length > 1 %}<label class="f"><span>{{ t('account_pin_which_car') }}</span><select name="vin">{% for v in vehicles %}<option value="{{ v.vin }}"{% if v.vin == vehicle.vin %} selected{% endif %}>{{ v.car_type or v.vin[-6:] }}, {{ v.vin[-6:] }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" name="vin" value="{{ vehicle.vin }}">{% endif %}
+  <div class="two"><label class="f"><span>{{ s('PIN de 4 cifras', '4-digit PIN') }}</span><input type="password" name="pin" maxlength="4" inputmode="numeric" autocomplete="off"></label><label class="f"><span>{{ s('Repítelo', 'Repeat it') }}</span><input type="password" name="pin2" maxlength="4" inputmode="numeric" autocomplete="off"></label></div>
+  {{ see(s('Ver las cifras', 'Show the digits')) }}
+{{ end() }}
+{% endif %}
+
+{% if settings.cloud_import_available %}
+{{ top('st-cloud', s('Trayectos de la app de Leapmotor', 'Trips from the Leapmotor app')) }}
+  {{ dsw('cloud_import_trips', settings.cloud_import_trips, s('Traerlos', 'Bring them'), s('Los que ya trajo se quedan aunque lo apagues', 'Those already brought stay even if you turn it off')) }}
+  {% if settings.cloud_import_months %}<label class="f"><span>{{ s('Desde', 'Since') }}</span><select name="cloud_import_from"><option value="" data-span="{{ settings.cloud_import_span_none }}">{{ s('Solo este mes', 'This month only') }}</option>{% for value, label, span in settings.cloud_import_months %}<option value="{{ value }}" data-span="{{ span }}"{% if settings.cloud_import_from == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><small id="st-span">{{ settings.cloud_import_span }}</small></label>{% endif %}
+{{ end() }}
+{% endif %}
+
+{{ top('st-ntfy', s('Avisos por ntfy', 'Notifications by ntfy')) }}
+  {{ dsw('ntfy_enabled', settings.get('ntfy_enabled') == '1', s('Enviar avisos', 'Send notifications'), s('Los recibes en la app gratuita ntfy', 'You get them in the free ntfy app')) }}
+  <label class="f"><span>{{ s('Tema', 'Topic') }}</span><input type="text" name="ntfy_topic" value="{{ settings.get('ntfy_topic') }}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64"><small>{{ s('El mismo que pongas en la app. Quien lo sepa puede leer los avisos: que no se adivine.', 'The same one you type in the app. Whoever knows it can read them: make it hard to guess.') }}</small></label>
+  <fieldset><legend>{{ s('De qué avisar', 'What about') }}</legend><div class="pick st-pick">{% for g in settings.get('ntfy_all_groups', []) %}<label><input type="checkbox" name="ntfy_groups" value="{{ g }}"{% if g in groups %} checked{% endif %}><span>{{ t('events_group_' ~ g) }}</span></label>{% endfor %}</div></fieldset>
+  <label class="f"><span>{{ s('Servidor', 'Server') }}</span><input type="url" name="ntfy_server" value="{{ settings.get('ntfy_server') }}" autocomplete="off" spellcheck="false"></label>
+  {{ secret('ntfy_token', s('Token de acceso', 'Access token'), settings.get('ntfy_token_set'), '', True) }}
+  <button type="button" class="find" data-test="api/settings/ntfy/test">{{ s('Enviar una prueba', 'Send a test') }}</button>
+{{ end('', True) }}
+
+{{ top('st-auto', s('Copia automática', 'Automatic backup')) }}
+  {{ dsw('auto_backup_enabled', settings.get('auto_backup_enabled') == '1', s('Hacer una copia cada día', 'Make a copy every day')) }}
+  <label class="f"><span>{{ s('Carpeta', 'Folder') }}</span><input type="text" name="auto_backup_dir" value="{{ settings.get('auto_backup_dir', '') }}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/backup"><small>{{ s('Dentro de /share o /data, por ejemplo /share/mate.', 'Inside /share or /data, for example /share/mate.') if is_addon else s('En Docker, una carpeta montada en el contenedor, por ejemplo /backup.', 'In Docker, a folder mounted in the container, for example /backup.') }}</small></label>
+  <div class="two"><label class="f"><span>{{ s('Hora', 'Time') }}</span><select name="auto_backup_hour">{% for h in range(24) %}<option value="{{ h }}"{% if settings.get('auto_backup_hour', '3')|string == h|string %} selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select></label><label class="f"><span>{{ s('Copias que se guardan', 'Copies kept') }}</span><input type="text" inputmode="numeric" autocomplete="off" name="auto_backup_keep" value="{{ settings.get('auto_backup_keep', '14') }}"></label></div>
+  {{ dsw('auto_backup_key', settings.get('auto_backup_key') == '1', s('Copiar también la llave de las contraseñas', 'Copy the password key too'), s('Sin ella, al restaurar se piden otra vez. Con ella, quien abra la carpeta puede leerlas.', 'Without it, restoring asks for them again. With it, whoever opens the folder can read them.')) }}
+  <div class="f"><p class="st-hint" id="st-last" role="status"></p><button type="button" class="find" id="st-now"{% if not settings.get('auto_backup_dir') %} hidden{% endif %}>{{ s('Copiar ahora', 'Copy now') }}</button></div>
+{{ end() }}
+
+{{ top('st-rest', s('Restaurar una copia', 'Restore a copy'), s('Restaurar', 'Restore'), s('Restaurando…', 'Restoring…')) }}
+  <p class="st-hint">{{ s('Sustituye todos los datos de ahora por los de la copia. Mate se reinicia y tarda alrededor de un minuto.', 'Replaces all current data with the copy. Mate restarts and takes about a minute.') }}</p>
+  <label class="f"><span>{{ s('Archivo de la copia', 'Backup file') }}</span><input type="file" name="file" accept=".db,.gz"></label>
+{{ end() }}
+
+{% if not auth_env %}
+{{ top('st-pass', s('Contraseña de Mate', 'Mate password')) }}
+  <div class="two"><label class="f"><span>{{ s('Contraseña nueva', 'New password') }}</span><input type="password" name="password" autocomplete="new-password"><small>{{ s('8 caracteres o más.', '8 characters or more.') }}</small></label><label class="f"><span>{{ s('Repítela', 'Repeat it') }}</span><input type="password" name="password2" autocomplete="new-password"></label></div>
+  {{ see(s('Ver la contraseña', 'Show the password')) }}
+  <p class="st-hint">{{ s('Guárdala en tu gestor: Mate no puede enseñártela. ', 'Keep it in your password manager: Mate cannot show it to you. ') }}{{ s('Si la pierdes, pon otra desde el panel de Home Assistant.', 'If you lose it, set another from the Home Assistant panel.') if is_addon else s('Si la pierdes, pon otra desde un dispositivo que siga dentro.', 'If you lose it, set another from a device still logged in.') }}</p>
+{{ end(s('Quitar', 'Remove') if auth_enabled else '') }}
+{% endif %}
+
+{% if not env_login %}
+{{ top('st-out', s('Cerrar sesión de Leapmotor', 'Log out of Leapmotor'), s('Cerrar sesión', 'Log out'), s('Cerrando…', 'Logging out…')) }}
+  <p class="st-hint">{{ s('Mate deja de leer el coche hasta que entres con una cuenta. También olvida el PIN de cada coche. Tus trayectos y cargas se quedan.', 'Mate stops reading the car until you log in with an account. It also forgets the PIN of each car. Your trips and charges stay.') }}</p>
+{{ end() }}
+{{ top('st-wipe', s('Borrarlo todo', 'Erase everything'), s('Borrarlo todo', 'Erase everything'), s('Borrando…', 'Erasing…')) }}
+  <p class="st-hint">{{ s('Se borran la cuenta, los trayectos, las cargas y los ajustes. No se puede deshacer. Si quieres conservarlos, descarga antes la copia completa.', 'The account, trips, charges and settings are erased. It cannot be undone. To keep them, download the full copy first.') }}</p>
+  <label class="f"><span>{{ s('Escribe RESET para confirmar', 'Type RESET to confirm') }}</span><input type="text" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+{{ end() }}
+{% endif %}
+
+{{ top('st-mqtt', 'Home Assistant') }}
+  {{ dsw('mqtt_enabled', settings.get('mqtt_enabled') == '1', s('Publicar el coche', 'Publish the car'), s('Con sus datos y sus órdenes, por MQTT', 'With its data and commands, over MQTT')) }}
+  <div class="two st-host"><label class="f"><span>{{ s('Servidor MQTT', 'MQTT server') }}</span><input type="text" name="mqtt_broker" value="{{ settings.get('mqtt_broker', '') }}" placeholder="192.168.1.10" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f"><span>{{ s('Puerto', 'Port') }}</span><input type="text" inputmode="numeric" name="mqtt_port" value="{{ settings.get('mqtt_port', '1883') }}" autocomplete="off"></label></div>
+  <div class="two"><label class="f"><span>{{ s('Usuario', 'User') }}</span><input type="text" name="mqtt_user" value="{{ settings.get('mqtt_user', '') }}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>{{ secret('mqtt_pass', s('Contraseña', 'Password'), settings.get('mqtt_pass_set')) }}</div>
+  <label class="f"><span>{{ s('Prefijo', 'Prefix') }}</span><input type="text" name="mqtt_prefix" value="{{ settings.get('mqtt_prefix', 'leapmotor') }}" autocomplete="off" autocapitalize="off" spellcheck="false"><small>{{ s('Cámbialo solo si hay dos Mate en el mismo servidor.', 'Change it only if two Mates share the server.') }}</small>{% if mqtt_collision %}<small class="st-warn">{{ s('Otro Mate publica en ', 'Another Mate publishes on ') }}{{ mqtt_collision.prefix }}{{ s(': cada orden se ejecutaría dos veces.', ': each command would run twice.') }}{% if mqtt_collision.moved_to %} {{ s('Este se ha cambiado solo a ', 'This one moved itself to ') }}{{ mqtt_collision.moved_to }}.{% endif %}</small>{% endif %}</label>
+  {{ dsw('mqtt_discovery', settings.get('mqtt_discovery', '1') == '1', s('Que Home Assistant lo encuentre solo', 'Let Home Assistant find it by itself')) }}
+  {{ dsw('mqtt_tls', settings.get('mqtt_tls') == '1', s('Conexión cifrada', 'Encrypted connection'), 'TLS') }}
+  {{ dsw('mqtt_tls_insecure', settings.get('mqtt_tls_insecure') == '1', s('Aceptar un certificado propio', 'Accept a self-signed certificate'), s('Solo en tu red', 'Only on your network')) }}
+  <button type="button" class="find" data-test="api/settings/mqtt/test">{{ s('Probar la conexión', 'Test the connection') }}</button>
+{{ end('', True) }}
+
+{% if wallbox_enabled %}
+{{ top('st-ha', s('Conexión con el cargador', 'Charger connection')) }}
+  {% if not ha_supervisor %}<label class="f"><span>{{ s('Dirección de Home Assistant', 'Home Assistant address') }}</span><input type="url" name="ha_url" value="{{ ha_url }}" placeholder="http://192.168.1.10:8123" autocomplete="off" spellcheck="false"></label>
+  {{ secret('ha_token', s('Token de acceso', 'Access token'), ha_has_token, s('En Home Assistant: tu perfil, Seguridad, Tokens de larga duración.', 'In Home Assistant: your profile, Security, Long-lived access tokens.')) }}{% endif %}
+  <label class="f"><span>{{ s('Palabras para encontrar el cargador', 'Words to find the charger') }}</span><input type="text" name="wb_keywords" value="{{ wb_keywords }}" placeholder="wallbox, evse, keba" autocomplete="off" autocapitalize="off" spellcheck="false"><small>{{ s('Separadas por comas. Vacío, usa las de serie.', 'Separated by commas. Empty uses the defaults.') }}</small></label>
+{{ end() }}
+{% endif %}
+
+{{ top('st-abrp', 'ABRP') }}
+  {{ dsw('abrp_enabled', settings.get('abrp_enabled') == '1', s('Enviar los datos del coche', "Send the car's data"), s('A Better Route Planner recalcula la ruta con la batería real', 'A Better Route Planner replans with the real battery')) }}
+  {% if settings.get('abrp_cars_without_token') %}<p class="st-hint st-warn">{{ s('Sin token propio, así que no envían nada: ', 'Without a token of their own, so nothing is sent: ') }}{{ settings.get('abrp_cars_without_token')|join(', ') }}</p>{% endif %}
+  {% if vehicles and vehicles|length > 1 %}<label class="f"><span>{{ t('account_pin_which_car') }}</span><select name="vin"><option value="">{{ s('Todos', 'All') }}</option>{% for v in vehicles %}<option value="{{ v.vin }}">{{ v.car_type or v.vin[-6:] }}, {{ v.vin[-6:] }}</option>{% endfor %}</select></label>{% endif %}
+  {{ secret('abrp_token', 'Token', settings.get('abrp_token_set'), s('En la app de ABRP: ajustes, tu coche, Live Data, Generic.', 'In the ABRP app: Settings, your car, Live Data, Generic.')) }}
+{{ end() }}
+
+{{ top('st-keys', s('Claves de mapas', 'Map keys')) }}
+  <label class="f"><span>{{ s('Buscador de direcciones', 'Address search') }}</span><select name="geocoder_provider" data-was="{{ prov }}"><option value="">OpenStreetMap, {{ s('sin clave', 'no key') }}</option>{% for v, name in [('geoapify', 'Geoapify'), ('locationiq', 'LocationIQ'), ('tomtom', 'TomTom')] %}<option value="{{ v }}"{% if prov == v %} selected{% endif %}>{{ name }}</option>{% endfor %}</select><small>{{ s('Geoapify es gratis y acierta más con los números de portal.', 'Geoapify is free and better with house numbers.') }}</small></label>
+  {{ secret('geocoder_key', s('Clave del buscador', 'Search key'), settings.get('geocoder_key_set')) }}
+  {{ secret('charger_locator_ocm_key', s('Clave de Open Charge Map', 'Open Charge Map key'), settings.get('charger_locator_ocm_key_set'), s('Gratis en openchargemap.org. Más cargadores, con su potencia.', 'Free at openchargemap.org. More chargers, with their power.'), True) }}
+  {{ secret('charger_locator_tomtom_key', s('Clave de TomTom', 'TomTom key'), settings.get('charger_locator_tomtom_key_set'), s('Gratis en developer.tomtom.com. Solo para buscar cargadores.', 'Free at developer.tomtom.com. Only to search for chargers.'), True) }}
+  <button type="button" class="find" data-test="api/settings/charger-locator/test">{{ s('Probar las claves de cargadores', 'Test the charger keys') }}</button>
+{{ end('', True) }}
+
+{{ top('st-adv', s('Qué cuenta como carga o como pérdida', 'What counts as a charge or a loss')) }}
+  {% for field, value, lo, hi, unit, name, help in [
+    ('charge_detect_min_a', settings.get('charge_detect_min_a') or '2.0', 0.5, 16, 'A', s('Corriente para contar una carga', 'Current that counts as a charge'), s('Un enchufe normal da 3 o 4 A: por encima, sus cargas no se apuntan.', 'A normal socket gives 3 or 4 A: above that, its charges are not noted.')),
+    ('charge_reconstruct_min_pct', settings.get('charge_reconstruct_min_pct', '2.0'), 1, 10, '%', s('Subida de batería para contar una carga que no se vio', 'Battery rise that counts as an unseen charge'), s('Con menos, un error del sensor puede parecer una carga.', 'With less, a sensor error can look like a charge.')),
+    ('charge_dc_min_kw', settings.get('charge_dc_min_kw', '11'), 11, 32, 'kW', s('Potencia para contarla como rápida, DC', 'Power that counts as fast, DC'), s('Súbela si cargas en un punto AC de 22 kW.', 'Raise it if you use a 22 kW AC point.')),
+    ('vampire_min_drop_pct', settings.get('vampire_min_drop_pct', '0.2'), 0.1, 2, '%', s('Bajada aparcado para contar una pérdida', 'Drop while parked that counts as a loss'), ''),
+    ('vampire_min_hours', settings.get('vampire_min_hours', '1'), 1, 12, 'h', s('Tiempo aparcado para contar una pérdida', 'Time parked that counts as a loss'), ''),
+    ('soh_temp_min_c', settings.get('soh_temp_min_c', '15'), 0, 25, '°C', s('Temperatura de la batería para medir su salud', 'Battery temperature to measure its health'), s('En frío mide de menos. Con 0 cuentan todas las cargas.', 'Cold reads low. With 0 every charge counts.'))] %}
+  <label class="f"><span>{{ name }}</span><span class="unit"><input type="text" inputmode="decimal" autocomplete="off" name="{{ field }}" value="{{ num(value) }}" data-lo="{{ lo }}" data-hi="{{ hi }}"><i>{{ unit }}</i></span><small>{{ s('De ' ~ num(lo) ~ ' a ' ~ num(hi) ~ '. ', 'From ' ~ num(lo) ~ ' to ' ~ num(hi) ~ '. ') }}{{ help }}</small>{% if field == 'charge_detect_min_a' and charge_floor_peak %}<small class="st-warn">{{ s('Este coche carga hasta a ', 'This car charges at up to ') }}{{ num(charge_floor_peak) }} A{{ s(': con más, sus cargas quedan a medias o no salen.', ': above that, its charges are cut short or missing.') }}</small>{% endif %}</label>
+  {% endfor %}
+{{ end(s('Valores de serie', 'Defaults')) }}
+
+{{ top('st-keep', s('Guardar posiciones y eventos', 'Keep positions and events')) }}
+  <label class="f"><span>{{ s('Durante', 'For') }}</span><select name="positions_retention_days" data-was="{{ keep }}">{% for v in (['0', '180', '365', '545', '730'] if keep in years else ['0', '180', '365', '545', '730', keep]) %}<option value="{{ v }}"{% if v == keep %} selected{% endif %}>{{ years.get(v, v ~ s(' días', ' days')) }}</option>{% endfor %}</select><small>{{ s('Los trayectos con su mapa y las cargas se guardan siempre.', 'Trips with their map and charges are always kept.') }}</small></label>
+{{ end() }}
+
+<p id="ch-done" role="status"></p>
+{% include 'partials/theme_dialog.html' %}
+{% include 'partials/theme_settings_js.html' %}
+{% endblock %}

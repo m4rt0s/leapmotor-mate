@@ -1,0 +1,293 @@
+{# Theme: one charge on its own page, like a trip's: the figures, then where and how, then Mate's card to edit it. #}
+{% extends "base.html" %}
+{% block autorefresh %}0{% endblock %}
+{% set es = t('charges_title') == 'Cargas' %}
+{% block title %}{{ t('nav_charges') }} — LeapMotor Mate{% endblock %}
+{% block content %}
+{% set c = charge %}
+{% set e = charge_energy(c) %}
+{% set place = c.place %}
+{% set names = {'HOME': 'En casa', 'AC': 'Pública AC', 'FAST': 'Pública DC', 'HPC': 'Ultrarrápida', 'FREE': 'Pública gratis'} if es
+   else {'HOME': 'At home', 'AC': 'Public AC', 'FAST': 'Public DC', 'HPC': 'Ultra-fast', 'FREE': 'Public, free'} %}
+{% set gross = e.gross_kwh or 0 %}
+{% set typed = c.manual_entry %}
+{% set retime = c.reconstructed and not c.manual_entry and not c.is_merged %}
+<div id="ch-page" style="--ch-over:'{{ 'Durante la carga' if es else 'During the charge' }}'">
+  <nav class="ch-nav">
+    {% set back_q = '?back=' ~ back_link.href|urlencode if back_link else '' %}
+    {% if back_link %}<a href="{{ back_link.href }}">‹ {{ t(back_link.label)|replace('← ', '') }}</a>{% else %}<a href="charges">‹ {{ t('nav_charges') }}</a>{% endif %}
+    <span>
+      {% if prev_id %}<a href="charges/{{ prev_id }}{{ back_q }}">‹ {{ 'Anterior' if es else 'Previous' }}</a>{% endif %}
+      {% if next_id %}<a href="charges/{{ next_id }}{{ back_q }}">{{ 'Siguiente' if es else 'Next' }} ›</a>{% endif %}
+    </span>
+  </nav>
+  <header>
+    <div class="ch-title">
+      <h1>{{ place or ('Carga' if es else 'Charge') }}</h1>
+      <button type="button" class="ch-open"><i class="mi mi-edit" aria-hidden="true"></i>{{ 'Editar' if es else 'Edit' }}</button>
+    </div>
+    <p class="ch-meta">
+      <span>{{ day }}, {{ c.started_at[11:16] }}{% if c.ended_at %} – {{ c.ended_at|end_time(c.started_at) }}{% endif %}</span>
+      <b class="{{ 'dc' if charge_is_dc(c) else 'ac' }}">{{ 'DC' if charge_is_dc(c) else 'AC' }}</b>
+      {% if c.location_type in names %}{% if names[c.location_type] != c.location_type %}<span>{{ names[c.location_type] }}</span>{% endif %}
+      {% elif not c.cost_manual %}<button type="button" class="ch-open ch-ask">{{ 'Falta el tipo de carga' if es else 'Charge type missing' }}</button>{% endif %}
+    </p>
+  </header>
+
+  <dl class="ch-main">
+    <div><dt>{{ 'Energía' if es else 'Energy' }}</dt><dd>+{{ e.headline_kwh|dec(1) }}<small> kWh</small></dd></div>
+    <div><dt>{{ t('peak_power') }}</dt><dd>{% if c.max_power_kw %}{{ c.max_power_kw|dec(1) }}<small> kW</small>{% else %}—{% endif %}</dd></div>
+    <div><dt>{{ 'Duración' if es else 'Duration' }}</dt><dd>{{ fmt_dur(c.duration_min) }}</dd></div>
+    <div><dt>{{ 'Coste' if es else 'Cost' }}</dt><dd>{% if c.is_free or c.location_type == 'FREE' %}{{ 'Gratis' if es else 'Free' }}{% else %}{{ c.cost|money if c.cost is not none else '—' }}{% endif %}</dd>{% if c.cost is none and c.location_type and not c.is_free %}<dd class="none"><a href="costs">{{ 'Pon tu tarifa' if es else 'Set your rate' }}</a></dd>{% endif %}</div>
+  </dl>
+
+  {% if c.start_soc is not none and c.end_soc is not none %}
+  <div class="ch-soc">
+    <div class="track"><i style="width:{{ c.start_soc }}%"></i><i class="gain" style="left:{{ c.start_soc }}%;width:{{ [c.end_soc - c.start_soc, 0]|max }}%"></i></div>
+    <div class="ends"><span>0 %</span><strong>{{ c.start_soc|dec(1) }} → {{ c.end_soc|dec(1) }} %</strong><span>100 %</span></div>
+  </div>
+  {% endif %}
+
+  {% if c.note %}<p class="ch-said">{{ c.note }}</p>{% endif %}
+
+  <dl class="ch-more">
+    {% if facts.avg_kw %}<div><dt>{{ 'Potencia media' if es else 'Average power' }}</dt><dd>{{ facts.avg_kw|dec(1) }}<small> kW</small></dd></div>{% endif %}
+    {% if facts.battery_temp %}<div><dt>{{ t('battery_temp') }}</dt><dd>{{ facts.battery_temp[0]|temp(0) }}{% if facts.battery_temp[1] != facts.battery_temp[0] %} → {{ facts.battery_temp[1]|temp(0) }}{% endif %}</dd></div>{% endif %}
+    {% if facts.outside_temp %}<div><dt>{{ t('outside_temp_label') }}</dt><dd>{{ facts.outside_temp[0]|temp_range(facts.outside_temp[1], 1) }}</dd></div>{% endif %}
+    {% if e.headline != 'battery' %}<div><dt>{{ 'Llegó a la batería' if es else t('energy_in_battery') }}</dt><dd>{{ e.battery_kwh|dec(1) }}<small> kWh{% if e.wallbox_eff is not none %}, {{ e.wallbox_eff|dec(0) }} %{% endif %}</small></dd></div>{% endif %}
+    {% if gross %}<div><dt>{{ 'Según el cargador' if es else 'By the charger' }}</dt><dd>{{ gross|dec(1) }}<small> kWh</small></dd></div>{% endif %}
+    {% if c.km_since_prev %}<div><dt>{{ 'Desde la carga anterior' if es else 'Since the last charge' }}</dt><dd>{{ c.km_since_prev|dist(0) }}</dd></div>{% endif %}
+  </dl>
+
+  <div class="ch-card">{% include "partials/charge_card.html" %}</div>
+
+  <p id="ch-done" role="status"></p>
+
+  <div class="ch-actions">
+    <p id="ch-said" role="status"></p>
+    {% if c.can_merge_prev %}<button type="button" hx-post="api/charges/merge?a={{ c.id }}&b={{ c.prev_charge_id }}" hx-target="#ch-said"
+      hx-confirm="{{ 'Se unirá con la carga anterior en una sola. Se puede deshacer.' if es else 'It will be joined with the previous charge. This can be undone.' }}">{{ 'Unir con la anterior' if es else 'Join with the previous' }}</button>{% endif %}
+    {% if c.is_merged %}<button type="button" hx-post="api/charges/unmerge?parent={{ c.id }}" hx-swap="none" hx-confirm="{{ t('charge_unmerge_confirm') }}">{{ 'Separar los tramos' if es else 'Split the segments' }}</button>{% endif %}
+    <button type="button" class="del" hx-delete="api/charges/{{ c.id }}" hx-confirm="{{ t('charge_delete_confirm') }}">{{ 'Eliminar la carga' if es else 'Delete the charge' }}</button>
+  </div>
+</div>
+
+{# One form for everything that can be changed. It posts only what changed, to Mate's own routes. #}
+<dialog id="ch-edit" aria-labelledby="ch-edit-title" tabindex="-1">
+  <form method="dialog" novalidate>
+    <header><h2 id="ch-edit-title">{{ 'Editar carga' if es else 'Edit charge' }}</h2>
+      <button type="button" class="x" aria-label="{{ 'Cerrar' if es else 'Close' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="body">
+      <fieldset><legend>{{ 'Tipo de carga' if es else 'Charge type' }}</legend>
+        <div class="pick">{% for key in charge_types %}<label><input type="radio" name="type" value="{{ key }}"{% if c.location_type == key %} checked{% endif %}><span>{{ names.get(key, charge_types[key].label) }}</span></label>{% endfor %}</div>
+      </fieldset>
+
+      {% if charging_places %}
+      <label class="f"><span>{{ 'Tarifa guardada' if es else 'Saved rate' }}</span>
+        <select name="place"><option value="0">{{ 'Ninguna' if es else 'None' }}</option>
+        {% for p in charging_places %}<option value="{{ p.id }}"{% if c.charging_place_id == p.id %} selected{% endif %}>{{ p.name }}, {{ p.rate|dec(4) }} {{ currency.symbol }}/kWh</option>{% endfor %}</select></label>
+      {% endif %}
+
+      <div class="f" data-price><label for="ch-f-cost">{{ 'Precio pagado' if es else 'Price paid' }}</label>
+        <span class="unit"><input id="ch-f-cost" name="cost" type="text" inputmode="decimal" autocomplete="off" value="{{ ('%.2f'|format(c.cost)).replace('.', ',' if es else '.') if c.cost_manual and c.cost is not none }}"><i>{{ currency.symbol }}</i></span>
+        <small>{% if c.cost is not none and not c.cost_manual and not c.is_free %}{{ 'Calculado con tu tarifa: ' if es else 'Worked out from your rate: ' }}{{ c.cost|money }}. {{ 'Escribe otro solo si pagaste distinto.' if es else 'Type another only if you paid something else.' }}
+          {%- elif c.cost is none and c.location_type %}{{ 'No hay tarifa para este tipo de carga. Escribe lo que pagaste o' if es else 'There is no rate for this type. Type what you paid or' }} <a href="costs">{{ 'pon tu tarifa' if es else 'set your rate' }}</a>.
+          {%- else %}{{ 'Si lo dejas vacío, se calcula con tu tarifa.' if es else 'Leave it empty to work it out from your rate.' }}{% endif %}</small>
+      </div>
+      <label class="tick" data-for="HOME"><input type="checkbox" name="free"{% if c.is_free %} checked{% endif %}><span>{{ 'Esta carga me salió gratis' if es else 'This charge was free' }}</span></label>
+
+      {% if not e.has_home_meter and gross_kwh_ok() %}
+      <div class="f" data-for="{{ 'AC FAST HPC FREE' if solar_mode_on() else 'HOME AC FAST HPC FREE' }}"><label for="ch-f-gross">{{ 'Energía según el cargador' if es else 'Energy shown by the charger' }}</label>
+        <span class="unit"><input id="ch-f-gross" name="gross" type="text" inputmode="decimal" autocomplete="off" value="{{ ('%.2f'|format(gross)).replace('.', ',' if es else '.') if gross }}"><i>kWh</i></span>
+        <small>{{ 'Los kWh que marcaba su pantalla. El precio se calcula con ellos.' if es else 'The kWh on its screen. The price is worked out from them.' }}</small>
+      </div>
+      {% elif e.has_home_meter and solar_mode_on() %}
+      <div class="f" data-for="HOME"><label for="ch-f-solar">{{ 'Energía de tus placas' if es else 'Energy from your panels' }}</label>
+        <span class="unit"><input id="ch-f-solar" name="solar" type="text" inputmode="decimal" autocomplete="off" value="{{ ('%.2f'|format(c.solar_kwh)).replace('.', ',' if es else '.') if c.solar_kwh }}"><i>kWh</i></span>
+        <small>{{ 'Se resta de lo que pagas.' if es else 'Taken off what you pay for.' }}</small>
+      </div>
+      {% endif %}
+
+      <div class="f" data-for="AC FAST HPC FREE"><label for="ch-f-name">{{ 'Nombre del punto de carga' if es else 'Charging point name' }}</label>
+        <input id="ch-f-name" name="name" type="text" maxlength="200" autocomplete="off" value="{{ c.location_name or '' }}">
+        {% if c.latitude and c.longitude %}<button type="button" class="find">{{ 'Buscar puntos cercanos' if es else 'Find nearby points' }}</button><div class="found" role="status"></div>{% endif %}
+      </div>
+
+      {% if c.gps_fix and not c.address_found and not c.place_charging and not c.charging_place_name %}
+      <div class="f"><span>{{ 'Dirección' if es else 'Address' }}</span><button type="button" class="find addr">{{ 'Buscar la dirección' if es else 'Look up the address' }}</button><div class="found" role="status"></div></div>
+      {% endif %}
+
+      {% if typed or retime %}
+      <div class="two">
+        <label class="f"><span>{{ 'Inicio' if es else 'Start' }}</span><input name="start" type="datetime-local" required value="{{ c.started_at[:16] if c.started_at }}"></label>
+        <label class="f"><span>{{ 'Fin' if es else 'End' }}</span><input name="end" type="datetime-local"{% if retime %} required{% endif %} value="{{ c.ended_at[:16] if c.ended_at and c.ended_at != c.started_at }}"></label>
+      </div>
+      {% endif %}
+      {% if typed %}
+      <div class="two three">
+        <label class="f"><span>{{ 'Energía' if es else 'Energy' }}</span><span class="unit"><input name="energy" type="text" inputmode="decimal" value="{{ ('%.2f'|format(c.energy_added_kwh)).replace('.', ',' if es else '.') if c.energy_added_kwh is not none }}"><i>kWh</i></span></label>
+        <label class="f"><span>{{ 'Batería al inicio' if es else 'Battery at start' }}</span><span class="unit"><input name="soc0" type="text" inputmode="decimal" value="{{ ('%.1f'|format(c.start_soc)).replace('.', ',' if es else '.') if c.start_soc is not none }}"><i>%</i></span></label>
+        <label class="f"><span>{{ 'Batería al final' if es else 'Battery at end' }}</span><span class="unit"><input name="soc1" type="text" inputmode="decimal" value="{{ ('%.1f'|format(c.end_soc)).replace('.', ',' if es else '.') if c.end_soc is not none }}"><i>%</i></span></label>
+      </div>
+      {% endif %}
+
+      <label class="f"><span>{{ 'Nota' if es else 'Note' }}</span><textarea name="note" rows="3" maxlength="1000">{{ c.note or '' }}</textarea></label>
+    </div>
+    <footer><p class="err" role="alert"></p>
+      <p class="lose" role="alert" hidden>{{ 'Tienes cambios sin guardar.' if es else 'You have unsaved changes.' }}</p><button type="button" class="no">{{ 'Cancelar' if es else 'Cancel' }}</button><button type="submit" class="ok">{{ 'Guardar' if es else 'Save' }}</button></footer>
+  </form>
+</dialog>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var es = {{ 'true' if es else 'false' }}, api = 'api/charges/{{ c.id }}/', saved = {{ (c.location_type or '')|tojson }};
+  var page = document.getElementById('ch-page'), card = page.querySelector('details.charge-card');
+  card.open = true;
+  // Mate's own editors are not used here: the form below does their work
+  card.querySelectorAll('.charge-actions').forEach(function (n) { n.parentElement.remove(); });
+  card.querySelectorAll('[id^="cnote-form-"], [id^="typed-kwh-"], [id^="cedit-"], [id^="ctimes-"]').forEach(function (n) { n.remove(); });
+  var acts = page.querySelector('.ch-actions');
+  // the map arrives later and goes above the actions
+  new MutationObserver(function () { if (page.lastElementChild !== acts) page.appendChild(acts); }).observe(page, { childList: true });
+
+  if (sessionStorage.getItem('ch-saved') === '{{ c.id }}') {
+    sessionStorage.removeItem('ch-saved');
+    var done = document.getElementById('ch-done');
+    done.textContent = es ? 'Cambios guardados' : 'Changes saved';
+    setTimeout(function () { done.textContent = ''; }, 4000);
+  }
+  // Mate's chart says nothing to a screen reader
+  var chart = page.querySelector('[id^="pchart-"]');
+  if (chart) { chart.setAttribute('role', 'group'); chart.setAttribute('aria-label', {{ ((('Gráfica de la carga: potencia máxima ' if es else 'Charge chart: peak power ') ~ (c.max_power_kw|dec(1) if c.max_power_kw else '—') ~ ' kW, ' ~ ('batería de ' if es else 'battery from ') ~ (c.start_soc|dec(1) if c.start_soc is not none else '—') ~ ' % ' ~ ('a ' if es else 'to ') ~ (c.end_soc|dec(1) if c.end_soc is not none else '—') ~ ' %'))|tojson }}); }
+
+  var dlg = document.getElementById('ch-edit'), form = dlg.querySelector('form'), err = dlg.querySelector('.err'), ok = dlg.querySelector('.ok');
+  var stationUrl = null, stale = false;
+  function el(n) { return form.elements[n]; }
+  function val(n) { var f = el(n); return !f ? null : f.type === 'checkbox' ? f.checked : f.value.trim(); }
+  function all() { var o = {}; ['type', 'place', 'cost', 'free', 'gross', 'solar', 'name', 'start', 'end', 'energy', 'soc0', 'soc1', 'note'].forEach(function (n) { o[n] = val(n); }); return o; }
+  function num(v) { return v === '' ? '' : /^\d+([.,]\d+)?$/.test(v) ? v.replace(',', '.') : null; }
+  var was = all();
+  function shows(n) { var f = el(n); return !!f && !f.closest('[hidden]'); }
+  function fit() {
+    var type = val('type');
+    form.querySelectorAll('[data-for]').forEach(function (n) { n.hidden = n.dataset.for.split(' ').indexOf(type) < 0; });
+    el('cost').disabled = type === 'FREE' || (type === 'HOME' && val('free'));
+    form.querySelector('[data-price]').hidden = el('cost').disabled;
+  }
+  function dirty() { var now = all(); return Object.keys(was).some(function (k) { return now[k] !== was[k]; }); }
+  var no = dlg.querySelector('.no'), lose = dlg.querySelector('.lose'), asked = false;
+  function calm() { asked = false; lose.hidden = true; no.textContent = es ? 'Cancelar' : 'Cancel'; }
+  // leaving with something typed asks once, in the same place
+  function close() {
+    if (dirty() && !asked) { asked = true; err.textContent = ''; lose.hidden = false; no.textContent = es ? 'Descartar' : 'Discard'; return; }
+    dlg.close();
+  }
+  dlg.addEventListener('cancel', function (e) { if (dirty() && !asked) { e.preventDefault(); close(); } });
+  form.addEventListener('input', function (e) { if (asked) calm(); unmark(e.target); });
+  // each hint and each error is read with its field
+  form.querySelectorAll('.f').forEach(function (f, i) {
+    var hint = f.querySelector(':scope > small'), input = f.querySelector('input, select, textarea');
+    if (hint && input) { hint.id = 'ch-h' + i; input.setAttribute('aria-describedby', hint.id); }
+  });
+  function unmark(input) {
+    var e = input.closest('.f') && input.closest('.f').querySelector('.bad');
+    if (!e) return;
+    e.remove(); input.removeAttribute('aria-invalid');
+    var d = (input.getAttribute('aria-describedby') || '').replace('ch-bad', '').trim();
+    if (d) input.setAttribute('aria-describedby', d); else input.removeAttribute('aria-describedby');
+  }
+  function mark(name, msg) {
+    var input = el(name), e = document.createElement('p');
+    unmark(input);
+    e.className = 'bad'; e.id = 'ch-bad'; e.setAttribute('role', 'alert'); e.textContent = msg;
+    (input.closest('.unit') || input).insertAdjacentElement('afterend', e);
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', ('ch-bad ' + (input.getAttribute('aria-describedby') || '')).trim());
+    input.focus(); input.scrollIntoView({ block: 'center' });
+  }
+  form.addEventListener('change', fit);
+  page.querySelectorAll('.ch-open').forEach(function (b) { b.addEventListener('click', function () { err.textContent = ''; fit(); dlg.showModal(); calm(); (b.classList.contains('ch-ask') ? el('type')[0] : dlg).focus(); document.documentElement.style.overflow = 'hidden'; }); });
+  dlg.addEventListener('close', function () { document.documentElement.style.overflow = ''; if (stale) location.reload(); else { form.querySelectorAll('[aria-invalid]').forEach(unmark); form.reset(); stationUrl = null; form.querySelectorAll('.found').forEach(function (n) { n.replaceChildren(); }); } });
+  dlg.querySelector('.x').addEventListener('click', close);
+  dlg.querySelector('.no').addEventListener('click', close);
+  dlg.addEventListener('mousedown', function (e) { if (e.target === dlg && !dirty()) close(); });
+
+  function send(path, data) {
+    return fetch(api + path, { method: 'POST', body: new URLSearchParams(data), signal: AbortSignal.timeout(20000) }).then(function (r) {
+      return r.text().then(function (text) {
+        var doc = new DOMParser().parseFromString(text, 'text/html');
+        if (!r.ok) throw new Error(doc.body.textContent.replace('✗', '').trim() || (es ? 'Mate no ha podido guardarlo.' : 'Mate could not save it.'));
+        return doc;
+      });
+    });
+  }
+  function fail(msg, name) { calm(); if (name) mark(name, msg); else err.textContent = msg; }
+  function why(e) { return e.name === 'TimeoutError' ? (es ? 'Mate tarda demasiado en responder. Inténtalo otra vez.' : 'Mate is taking too long. Try again.') : e instanceof TypeError ? (es ? 'Sin conexión con Mate. Inténtalo otra vez.' : 'No connection to Mate. Try again.') : e.message; }
+
+  // nearby points: one is taken by Mate at once, several are offered here
+  form.querySelectorAll('.find').forEach(function (b) {
+    var out = b.nextElementSibling, address = b.classList.contains('addr');
+    b.addEventListener('click', function () {
+      b.disabled = true; out.textContent = es ? 'Buscando…' : 'Searching…';
+      send(address ? 'address' : 'locate', {}).then(function (doc) {
+        var options = [].slice.call(doc.querySelectorAll('form[hx-post$="/locate/confirm"]'));
+        out.replaceChildren();
+        if (options.length) return options.forEach(function (f) {
+          var o = document.createElement('button'), info = f.querySelectorAll('button > div');
+          o.type = 'button';
+          o.innerHTML = '<span></span><small></small>';
+          o.firstChild.textContent = f.elements.name.value;
+          o.lastChild.textContent = info[1] ? info[1].textContent.trim().replace(/\s+/g, ' ') : '';
+          o.addEventListener('click', function () { el('name').value = f.elements.name.value; stationUrl = f.elements.url.value; out.replaceChildren(); });
+          out.appendChild(o);
+        });
+        var bad = doc.querySelector('.text-red-400, .text-amber-400'), name = doc.querySelector('input[name="name"]');
+        if (bad) { out.textContent = bad.textContent.replace('⚠️', '').trim(); return; }
+        stale = true;
+        if (!address && name) { el('name').value = was.name = name.value; }
+        out.textContent = address ? (es ? 'Dirección actualizada.' : 'Address updated.') : (es ? 'Nombre actualizado.' : 'Name updated.');
+      }).catch(function (e) { out.textContent = why(e); }).finally(function () { b.disabled = false; });
+    });
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    err.textContent = '';
+    var now = all(), jobs = [], bad = null;
+    function changed(n) { return shows(n) && now[n] !== was[n]; }
+    ['cost', 'gross', 'solar', 'energy', 'soc0', 'soc1'].forEach(function (n) { if (!bad && shows(n) && num(now[n]) === null) bad = n; });
+    if (bad) return fail(es ? 'Escribe solo el número, por ejemplo 12,50.' : 'Type just the number, for example 12.50.', bad);
+    if (el('start') && !now.start) return fail(es ? 'Falta la hora de inicio.' : 'The start time is missing.', 'start');
+    if (now.end && now.end <= now.start) return fail(es ? 'El fin tiene que ser posterior al inicio.' : 'The end must be after the start.', 'end');
+    if (['start', 'end', 'energy', 'soc0', 'soc1'].some(changed)) {
+      var s = now.start.split('T'), f = (now.end || 'T').split('T'), span = { date: s[0], time: s[1], end_date: f[0], end_time: f[1] };
+      {% if typed %}
+      jobs.push(['edit', Object.assign(span, { energy: num(now.energy), start_soc: num(now.soc0), end_soc: num(now.soc1), charge_type: now.type || saved || 'HOME',
+        cost: {{ (c.cost if c.cost is not none else '')|tojson }}, odometer: {{ (dist_val(c.odometer_km, 0) if c.odometer_km else '')|string|tojson }} })]);
+      {% else %}
+      jobs.push(['times', span]);
+      {% endif %}
+    }
+    if (changed('place')) jobs.push(['place', { place_id: now.place }]);
+    if (now.type && now.type !== was.type) jobs.push(['type', { location_type: now.type }]);
+    if (changed('gross')) jobs.push(['gross-kwh', { gross_kwh: num(now.gross) || '0' }]);
+    if (changed('solar')) jobs.push(['solar-kwh', { solar_kwh: num(now.solar) || '0' }]);
+    if (changed('free')) jobs.push(['free', { is_free: now.free ? '1' : '0' }]);
+    if (changed('cost')) jobs.push(['cost', { cost: num(now.cost) }]);
+    if (changed('name')) jobs.push(stationUrl !== null || !now.name ? ['locate/confirm', { name: now.name, url: stationUrl || '' }] : ['locate/manual', { name: now.name }]);
+    if (now.note !== was.note) jobs.push(['note', { note: now.note }]);
+    if (!jobs.length) return close();
+    ok.disabled = true; ok.textContent = es ? 'Guardando…' : 'Saving…';
+    jobs.reduce(function (p, job) {
+      return p.then(function () { return send(job[0], job[1]); }).then(function (doc) {
+        var no = doc.querySelector('[style*="color:#f87171"], .text-red-400, .text-amber-400');
+        if (no && /solar-kwh|locate/.test(job[0])) throw new Error(no.textContent.replace('⚠️', '').trim());
+        stale = true;
+      });
+    }, Promise.resolve()).then(function () { sessionStorage.setItem('ch-saved', '{{ c.id }}'); location.reload(); }).catch(function (e) {
+      fail(why(e));
+      ok.disabled = false; ok.textContent = es ? 'Guardar' : 'Save';
+    });
+  });
+});
+</script>
+{% endblock %}

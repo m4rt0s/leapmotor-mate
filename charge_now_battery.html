@@ -1,0 +1,7 @@
+{# Theme: Charges, "Now": how full it is and how far that goes. Polled. The bar under it is the limit's (charge_limit.html), which reads .soc-bar. #}
+{% set soc = (status.soc or 0) if status else 0 %}
+<dl class="cn-pair">
+  <div><dt>{{ t('battery') }}</dt><dd>{% if status and status.soc is not none %}{{ soc|dec(1) }}<small> %</small>{% else %}—{% endif %}</dd></div>
+  <div><dt>{{ t('range') }}</dt><dd>{% if status and status.range_km is not none %}{{ dist_val(status.range_km)|int }}<small> {{ dist_unit() }}</small>{% else %}—{% endif %}</dd></div>
+</dl>
+<i class="soc-bar" hidden style="width:{{ soc }}%;background:{{ soc_color(soc) }}"></i>

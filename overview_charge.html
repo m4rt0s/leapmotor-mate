@@ -1,0 +1,23 @@
+{# Theme: Overview, the last charge and the ones before. Every figure is the one its own page leads with. #}
+<div class="ov-head"><h2>{{ t('last_charge') }}</h2>{% if last %}<a href="charges">{{ 'Ver todas' if es else t('all_charges')|replace('→', '')|trim }}</a>{% endif %}</div>
+{% if last %}
+<a class="ov-last" href="charges/{{ last.id }}?back=.">
+  <strong>+{{ last.kwh|dec(1) }}<small> kWh</small></strong>
+  <span>{{ last.when }}{% if last.at %}, {{ last.at }}{% endif %}{% if last.place %}, {{ last.place }}{% endif %}</span>
+  {% if last.start is not none and last.end is not none %}
+  <span class="ov-soc" aria-hidden="true"><i style="width:{{ last.start }}%"></i><b style="left:{{ last.start }}%;width:{{ [last.end - last.start, 0]|max }}%"></b></span>
+  {% endif %}
+  <span class="ov-line">{% if last.start is not none and last.end is not none %}<span>{{ last.start|dec(0) }} → {{ last.end|dec(0) }} %</span>{% endif %}<span>{{ last.took }}</span>{% if last.free %}<b>{{ 'Gratis' if es else 'Free' }}</b>{% elif last.cost is not none %}<b>{{ last.cost|money }}</b>{% endif %}</span>
+</a>
+{% if before %}
+<h3>{{ 'Anteriores' if es else 'Earlier' }}</h3>
+<ul>
+  {% for c in before %}
+  <li><a href="charges/{{ c.id }}?back=."><span>{{ c.when }}</span><span>{% if c.start is not none and c.end is not none %}{{ c.start|dec(0) }} → {{ c.end|dec(0) }} %{% endif %}</span><b>+{{ c.kwh|dec(1) }} kWh</b></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if count %}<p class="ov-month"><span>{{ 'Este mes' if es else 'This month' }}, {{ count }} {{ ('carga' if count == 1 else 'cargas') if es else ('charge' if count == 1 else 'charges') }}</span><b>{{ total|dec(1) }} kWh</b></p>{% endif %}
+{% else %}
+<p class="ov-empty">{{ t('no_charges') }}</p>
+{% endif %}

@@ -1,0 +1,53 @@
+{# Theme: how every edit dialog of ours opens, asks before losing changes, saves and deletes. One copy, for all pages. #}
+<script>
+// check(form) returns why it cannot be saved: '', a text, or { text, field } to say it under its field.
+// save(form) and remove(form) return a promise. back() gives the control that takes the focus when the one that opened the dialog was drawn again.
+window.thDialog = function (d, o) {
+  var es = {{ (t('charges_title') == 'Cargas')|tojson }}, $ = function (s) { return d.querySelector(s); };
+  var f = $('form'), err = $('.err'), lose = $('.lose'), no = $('.no'), ok = $('.ok'), del = $('.del'), was = '', asking = '';
+  function data() { return new URLSearchParams(new FormData(f)).toString(); }
+  function save() { return d.dataset.save || (es ? 'Guardar' : 'Save'); }
+  function clear() { err.textContent = ''; f.querySelectorAll('p.bad').forEach(function (p) { p.remove(); }); f.querySelectorAll('[aria-invalid]').forEach(function (n) { n.removeAttribute('aria-invalid'); n.removeAttribute('aria-describedby'); }); }
+  function wrong(bad) {
+    if (!bad.field) { err.textContent = bad.text || bad; return; }
+    var p = document.createElement('p');
+    p.className = 'bad'; p.id = d.id + '-bad'; p.setAttribute('role', 'alert'); p.textContent = bad.text;
+    (bad.field.closest('.f, fieldset') || bad.field).appendChild(p);
+    bad.field.setAttribute('aria-invalid', 'true'); bad.field.setAttribute('aria-describedby', p.id); bad.field.focus();
+  }
+  function calm() { asking = ''; lose.hidden = true; no.textContent = es ? 'Cancelar' : 'Cancel'; ok.hidden = false; if (del) { del.textContent = o.removeText || (es ? 'Eliminar' : 'Delete'); del.classList.remove('sure'); } }
+  function busy(on) { d.querySelectorAll('button').forEach(function (b) { b.disabled = on; }); ok.textContent = on && asking !== 'del' ? (d.dataset.busy || (es ? 'Guardando…' : 'Saving…')) : save(); }
+  function ask(kind, text) { asking = kind; clear(); lose.textContent = text; lose.hidden = false; }
+  function close() {
+    if (ok.disabled) return;
+    if (asking === 'del') return calm();
+    if (data() !== was && asking !== 'lose') { ask('lose', es ? 'Tienes cambios sin guardar.' : 'You have unsaved changes.'); no.textContent = es ? 'Descartar' : 'Discard'; return; }
+    d.close();
+  }
+  function run(job, text) {
+    busy(true); clear();
+    job.then(function (r) { busy(false); d.close(); var to = o.back && o.back(); if (to) to.focus(); thSay(r && r.say || text); }).catch(function (e) { busy(false); calm(); err.textContent = thWhy(e); });
+  }
+  d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+  d.addEventListener('close', function () { document.documentElement.style.overflow = ''; });
+  d.addEventListener('mousedown', function (e) { if (e.target === d && data() === was) close(); });
+  no.addEventListener('click', close); $('.x').addEventListener('click', close);
+  f.addEventListener('input', function () { clear(); if (asking) calm(); });
+  f.addEventListener('submit', function (e) {
+    e.preventDefault(); calm(); clear();
+    var bad = o.check(f);
+    if (bad) return wrong(bad);
+    run(o.save(f), es ? 'Cambios guardados' : 'Changes saved');
+  });
+  if (del) del.addEventListener('click', function () {
+    if (asking !== 'del') { calm(); ask('del', o.removeAsk); ok.hidden = true; del.textContent = o.removeSure || (es ? 'Sí, eliminar' : 'Yes, delete'); del.classList.add('sure'); return; }
+    run(o.remove(f), o.removed);
+  });
+  return function () { ok.textContent = save(); calm(); clear(); was = data(); d.showModal(); d.focus(); $('.body').scrollTop = 0; document.documentElement.style.overflow = 'hidden'; };
+};
+window.thSay = function (text) { var p = document.getElementById('ch-done'); p.textContent = text; clearTimeout(thSay.t); thSay.t = setTimeout(function () { p.textContent = ''; }, 3500); };
+window.thWhy = function (e) {
+  var es = {{ (t('charges_title') == 'Cargas')|tojson }};
+  return e.name === 'TimeoutError' ? (es ? 'Tarda demasiado en responder. Inténtalo otra vez.' : 'It is taking too long. Try again.') : e instanceof TypeError ? (es ? 'Sin conexión con Mate.' : 'No connection to Mate.') : e.message;
+};
+</script>

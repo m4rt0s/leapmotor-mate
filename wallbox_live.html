@@ -1,0 +1,20 @@
+{# Theme: Wallbox, "Now" (partials/wallbox_live.html, every 10 s). In words; the wallbox's own word only when it may explain a wait. #}
+{% set es = t('charges_title') == 'Cargas' %}
+{% set word = wb.status if wb.status and wb.status|lower not in ('unknown', 'unavailable', 'none') else none %}
+{% if not wb.configured %}
+<div class="ch-hero"><strong class="wb-say">{{ 'Sin datos del wallbox' if es else 'No data from the wallbox' }}</strong><span>{{ 'Home Assistant no contesta. Se vuelve a intentar solo.' if es else 'Home Assistant is not answering. It keeps trying.' }}</span></div>
+{% elif not car_plugged %}
+<div class="ch-hero"><strong class="wb-say">{{ 'El coche no está enchufado' if es else 'The car is not plugged in' }}</strong>
+{% if wb.charging %}<span>{% if es %}El wallbox está dando {{ wb.power_kw|dec(1) }} kW: puede ser a otro coche.{% else %}The wallbox is giving {{ wb.power_kw|dec(1) }} kW: it may be another car.{% endif %}</span>{% endif %}</div>
+{% else %}
+<div class="ch-hero">
+  {% if wb.charging %}<strong>{{ wb.power_kw|dec(1) }}<small> kW</small></strong><span>{{ 'Cargando' if es else 'Charging' }}</span>
+  {% elif wb.power_kw is none %}<strong class="wb-say">{{ 'Enchufado' if es else 'Plugged in' }}</strong><span>{{ 'El wallbox no da su potencia' if es else 'The wallbox does not give its power' }}{% if word %}. {{ 'Dice' if es else 'It says' }} «{{ word }}»{% endif %}</span>
+  {% else %}<strong class="wb-say">{{ 'Enchufado, sin cargar' if es else 'Plugged in, not charging' }}</strong>{% if word %}<span>{{ 'El wallbox dice' if es else 'The wallbox says' }} «{{ word }}»</span>{% endif %}{% endif %}
+</div>
+{% set figures = [] %}
+{% if wb.energy_kwh is not none %}{% set _ = figures.append(('En esta carga' if es else 'This charge', wb.energy_kwh|dec(1), 'kWh')) %}{% endif %}
+{% if wb.charging and wb.speed is not none %}{% set _ = figures.append(('Velocidad' if es else 'Speed', wb.speed|dec(0), wb.speed_unit)) %}{% endif %}
+{% if wb.max_power is not none %}{% set _ = figures.append(('Puede dar' if es else 'Can give', wb.max_power|dec(1), wb.max_power_unit)) %}{% endif %}
+{% if figures %}<dl class="rp-figures">{% for name, value, unit in figures %}<div><dt>{{ name }}</dt><dd>{{ value }}<small>{{ unit }}</small></dd></div>{% endfor %}</dl>{% endif %}
+{% endif %}

@@ -1,0 +1,85 @@
+{# Theme: Charges and Overview, the scheduled charge's limit as a handle on the battery bar itself.
+   Same field, same route as Mate's form; it is sent to the car when the handle is let go. #}
+{% set es = t('charges_title') == 'Cargas' %}
+<form id="cl"{% if page_bar and status.charging %} class="filling"{% endif %} hx-post="api/charge-limit" hx-target="#cl-result" hx-swap="innerHTML" hx-trigger="cl-send" hx-sync="this:queue last"
+      hx-on::after-request="clSent(event)">
+  <div class="cl-bar">
+    <span class="cl-track" aria-hidden="true"><i class="cl-goal"></i><i class="cl-soc"></i></span>
+    <input id="cl-input" type="range" name="percent" min="50" max="100" step="1" value="{{ charge_limit or 80 }}" autocomplete="off"
+           aria-label="{{ 'Límite de la carga programada' if es else 'Scheduled charge limit' }}">
+  </div>
+  <div class="cl-line">
+    <span>{% if es %}Límite<i> programado</i>{% else %}<i>Scheduled </i>limit{% endif %}: <b id="cl-now">{{ 'sin datos' if es else 'unknown' }}</b></span>
+    <span id="cl-said" role="status"></span>
+  </div>
+  <p id="cl-result" role="alert" hidden></p>
+  <span id="cl-badge" hidden></span>
+</form>
+<script>
+(function () {
+  var es = {{ es|tojson }}, form = document.getElementById('cl'), input = document.getElementById('cl-input');
+  var el = function (id) { return document.getElementById(id); }, open = false, wait = 0;
+  function say(text) { el('cl-said').textContent = text; form.classList.toggle('said', !!text); }
+  // what the car last told Mate, until it answers again
+  var seen = {{ (charge_limit or none)|tojson }};
+  if (seen && seen !== window._clSeen) window._clLimit = window._clSeen = seen;
+  function known() { return window._clLimit || null; }
+  function draw() {
+    var limit = known(), bar = document.querySelector(':is(#battery-card-panel, #status-card) .soc-bar');
+    form.classList.toggle('none', !limit && !open);
+    // Overview: the range at the limit follows the handle
+    var est = document.getElementById('cl-est');
+    if (est && (limit || open)) {
+      est.firstChild.data = est.firstChild.data.replace(/\d+(?=\s*%)/, input.value);
+      est.querySelector('span').textContent = Math.floor(est.dataset.full * input.value / 100);
+    }
+    form.style.setProperty('--soc', bar ? bar.style.width : '{{ ((status.soc if status else 0) or 0)|round|int }}%');
+    form.style.setProperty('--soc-ink', bar ? bar.style.backgroundColor : '');
+    form.style.setProperty('--limit', limit || open ? input.value + '%' : '0%');
+    input.setAttribute('aria-valuetext', input.value + ' %');
+    el('cl-now').textContent = limit || open ? input.value + ' %' : (es ? 'sin datos' : 'unknown');
+  }
+  input.addEventListener('input', function () { open = !known(); say(''); el('cl-result').hidden = true; draw(); });
+  // let go: it goes to the car; from the keyboard, once the keys rest
+  input.addEventListener('change', function () {
+    clearTimeout(wait);
+    wait = setTimeout(function () {
+      wait = 0;
+      if (+input.value === known()) { form.classList.remove('changed'); return; }
+      say(es ? 'Guardando…' : 'Saving…');
+      htmx.trigger(form, 'cl-send');
+    }, 400);
+    form.classList.add('changed');
+  });
+  window.clSent = function (e) {
+    var ok = e.detail.successful && (e.detail.xhr.response || '').indexOf('✓') >= 0, newer = wait || window._clHeld;
+    if (ok) {
+      window._clLimit = +e.detail.requestConfig.parameters.percent || +input.value;
+      input.defaultValue = window._clLimit; open = false;
+      if (window.lmSaved) lmSaved(form, e.detail.requestConfig.parameters);
+      if (!newer) say(es ? 'Guardado' : 'Saved');
+      setTimeout(function () { if (/^(Guardado|Saved)$/.test(el('cl-said').textContent)) say(''); }, 3000);
+    } else {                                     // back to the limit the car still has
+      if (!newer) { open = false; input.value = known() || 80; }
+      say('');
+      el('cl-result').textContent = es ? 'No se ha podido cambiar el límite. Inténtalo otra vez.' : 'The limit could not be changed. Try again.';
+    }
+    el('cl-result').hidden = ok;
+    if (!newer) form.classList.remove('changed');
+    draw();
+  };
+  // Mate calls this once the car's limit is known, and after each refresh of the battery
+  function start() { window.placeBatLimitMarker = draw; input.value = input.defaultValue = known() || 80; draw(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  // Overview reloads this card every 30 s: not while the handle is held, a change waits or it is being sent
+  input.addEventListener('pointerdown', function () { window._clHeld = true; });
+  if (!window._clGuard) {
+    window._clGuard = true;
+    ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { window._clHeld = false; }); });
+    document.addEventListener('htmx:beforeSwap', function (e) {
+      var f = document.getElementById('cl');
+      if (e.detail.target.id === 'status-card' && f && (window._clHeld || f.contains(document.activeElement) && document.activeElement.matches(':focus-visible') || f.matches('.changed, .htmx-request'))) e.detail.shouldSwap = false;
+    });
+  }
+})();
+</script>
