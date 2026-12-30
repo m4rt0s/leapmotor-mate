@@ -431,8 +431,9 @@ def test_the_charges_page_hides_the_field_it_cannot_store(car):
     """v3.6.6, on Silvio's own instance: a field that silently drops what you type into it is worse
     than no field at all."""
     import pathlib
-    page = (pathlib.Path(__file__).resolve().parent.parent
-            / "web" / "templates" / "charges.html").read_text()
+    templates = pathlib.Path(__file__).resolve().parent.parent / "web" / "templates"
+    assert '{% include "partials/charge_add.html" %}' in (templates / "charges.html").read_text()
+    page = (templates / "partials" / "charge_add.html").read_text()
     assert "{% if charges_have_odometer %}" in page
     assert 'name="odometer"' in page
     main = (pathlib.Path(__file__).resolve().parent.parent / "web" / "main.py").read_text()

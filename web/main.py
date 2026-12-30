@@ -4626,8 +4626,8 @@ async def add_manual_charge_api(request: Request):
     payload, error = _typed_charge_payload(form)
     if error:
         return HTMLResponse(f'<span style="color:var(--red)">✗ {t(error)}</span>', status_code=400)
-    db_reader.add_manual_charge(**payload)
-    return HTMLResponse(f'<span style="color:var(--green)">✓ {t("manual_charge_added")}</span>',
+    new_id = db_reader.add_manual_charge(**payload)
+    return HTMLResponse(f'<span style="color:var(--green)" data-added="{new_id}">✓ {t("manual_charge_added")}</span>',
                         headers={"HX-Trigger": "chargeAdded"})
 
 
@@ -4727,7 +4727,8 @@ async def charges_import_api(request: Request):
         parts.append(f'<span style="color:#94a3b8">{_esc(t("import_all_known").format(n=len(rows)))}</span>')
     if not rows and not errors:
         parts.append(f'<span style="color:#94a3b8">{_esc(t("import_none"))}</span>')
-    return HTMLResponse("".join(parts),
+    counts = f'<div data-import data-added="{added}" data-filled="{filled}" data-skipped="{len(errors)}">'      # what the page acts on, whatever the language
+    return HTMLResponse(counts + "".join(parts) + "</div>",
                         headers={"HX-Trigger": "chargeAdded"} if (added or filled) else {})
 
 

@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Aggiungi una ricarica passata",
     "manual_charge_hint": "Inserisci le ricariche precedenti all'uso di Mate, così i totali storici e il report sono completi. Niente SoC o curva di potenza — solo i totali.",
     "manual_charge_when": "Data / ora",
-    "manual_charge_energy": "Energia (kWh)",
-    "manual_charge_cost": "Costo",
     "manual_charge_odometer": "Contachilometri",
     "manual_charge_type": "Tipo",
     "manual_charge_add": "Aggiungi ricarica",

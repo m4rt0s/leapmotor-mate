@@ -78,6 +78,12 @@
     .charge-row-soc .charge-track { flex: none; }
   }
 
+  .charge-add { padding: .375rem; }
+  .charge-add button { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 3rem; padding: .5rem .875rem; border-radius: .625rem; color: var(--text); font-size: .9375rem; text-align: left; cursor: pointer; }
+  .charge-add button:hover { background: var(--raised); }
+  .charge-add button span { flex: 1; }
+  .charge-add svg { color: var(--muted); }
+
   /* The battery now, and its limit: one bar, and a handle on it over the half the car accepts (50 to 100%). */
   .charge-now-label { font-size: .8125rem; color: var(--muted); }
   .charge-now-part { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }

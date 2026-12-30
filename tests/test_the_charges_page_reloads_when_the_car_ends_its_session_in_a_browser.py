@@ -42,9 +42,13 @@ _ENDED = ("UPDATE charges SET ended_at=?, end_soc=100, energy_added_kwh=15 WHERE
           ((PLUGGED_IN + timedelta(minutes=51)).isoformat(),))
 _NEXT = ("INSERT INTO charges (id, vehicle_id, started_at, start_soc) VALUES (10, 1, ?, 99.0)",
          ((PLUGGED_IN + timedelta(minutes=52)).isoformat(),))
-# What a reader can be in the middle of: a word to search for.
+# What a reader can be in the middle of: a word to search for, or a dialog with no field of it in use.
 _BUSY = {"a field in use": ("() => document.getElementById('charges-search-q').focus({ preventScroll: true })",
-                            "() => document.activeElement.blur()")}
+                            "() => document.activeElement.blur()"),
+         "the dialog of a past charge open": ("() => { document.querySelector('[data-add=charge-add]').click(); document.activeElement.blur() }",
+                                              "() => document.querySelector('#charge-add footer [data-sheet-close]').click()"),
+         "the import dialog open": ("() => { document.querySelector('[data-add=charge-import]').click(); document.activeElement.blur() }",
+                                    "() => document.querySelector('#charge-import footer [data-sheet-close]').click()")}
 
 def _a_charge_in_progress():
     rows = [("INSERT INTO settings (key, value) VALUES ('timezone', 'UTC')", ()),
@@ -235,17 +239,26 @@ def _held(page):
 _LONG = "00:31"
 
 
-@pytest.mark.parametrize("folded", [False, True], ids=["left open", "its form folded away"])
-def test_a_past_charge_typed_in_and_left_holds_the_reload(charges, folded):
+@pytest.mark.parametrize("asked", [False, True], ids=["left open", "asked whether to discard it"])
+def test_a_past_charge_typed_in_and_left_holds_the_reload(charges, asked):
     page, ends = charges
-    page.click("text=Add a past charge")
+    page.click("[data-add=charge-add]")
     page.fill("#manual-charge-form [name=energy]", "12.34")
     _left(page)
-    if folded:
-        page.click("text=Add a past charge")
+    if asked:
+        page.click("#charge-add footer [data-sheet-close]")
     ends()
     assert _stays(page), "the end of the charge took a past charge that was not added yet"
     assert page.input_value("#manual-charge-form [name=energy]") == "12.34"
+
+
+def test_a_past_charge_typed_in_and_discarded_holds_nothing(charges):
+    page, ends = charges
+    page.click("[data-add=charge-add]")
+    page.fill("#manual-charge-form [name=energy]", "12.34")
+    _cancel(page, "#charge-add")
+    ends()
+    assert _reloads(page)
 
 
 def test_a_note_that_is_not_saved_stays_and_a_saved_one_is_drawn(charge):

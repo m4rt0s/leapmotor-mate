@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Dodaj wcześniejsze ładowanie",
     "manual_charge_hint": "Uzupełnij sesje ładowania sprzed rozpoczęcia korzystania z Mate, aby łączne sumy i raport były kompletne. Bez danych SoC i krzywej mocy — tylko sumy.",
     "manual_charge_when": "Data / godzina",
-    "manual_charge_energy": "Energia (kWh)",
-    "manual_charge_cost": "Koszt",
     "manual_charge_odometer": "Licznik",
     "manual_charge_type": "Typ",
     "manual_charge_add": "Dodaj ładowanie",

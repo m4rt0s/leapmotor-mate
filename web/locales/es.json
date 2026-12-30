@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Añadir una carga anterior",
     "manual_charge_hint": "Rellena las sesiones de carga anteriores a que empezaras a usar Mate, para que los totales históricos y el informe estén completos. Sin SoC ni curva de potencia — solo los totales.",
     "manual_charge_when": "Fecha / hora",
-    "manual_charge_energy": "Energía (kWh)",
-    "manual_charge_cost": "Coste",
     "manual_charge_odometer": "Cuentakilómetros",
     "manual_charge_type": "Tipo",
     "manual_charge_add": "Añadir la carga",

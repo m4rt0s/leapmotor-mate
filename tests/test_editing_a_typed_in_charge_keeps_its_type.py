@@ -97,11 +97,12 @@ def test_both_forms_offer_the_same_five_types(typed):
     db_reader.set_setting("setup_complete", "1")
     cli = TestClient(main.app)
     # The form that adds a past charge, on the Charges page, and the one that corrects it, on the charge's own.
-    page = cli.get("/charges").text
-    add = re.search(r'<select name="charge_type".*?</select>', page, re.S).group(0)
-    form = re.search(r'<dialog class="sheet" id="charge-edit".*?</dialog>', cli.get("/charges/1").text, re.S).group(0)
-    picks = re.findall(r'<input type="radio" name="type" value="([A-Z]+)"( checked)?>', form)
-    for offered in (set(re.findall(r'<option value="([A-Z]+)"', add)), {key for key, _ in picks}):
+    for url, dialog, name in (("/charges", "charge-add", "charge_type"), ("/charges/1", "charge-edit", "type")):
+        form = re.search(rf'<dialog class="sheet" id="{dialog}".*?</dialog>', cli.get(url).text, re.S)
+        assert form, f"no {dialog} form on {url}"
+        picks = re.findall(rf'<input type="radio" name="{name}" value="([A-Z]+)"( checked)?>', form.group(0))
+        assert picks, f"no charge-type selector in {dialog}"
+        offered = {key for key, _ in picks}
         assert offered == set(db_reader.CHARGE_TYPES), \
             f"a form offers {sorted(offered)}, Mate types charges as {sorted(db_reader.CHARGE_TYPES)}"
     assert [key for key, on in picks if on] == ["HOME"], "the edit form does not open on the type the charge has"

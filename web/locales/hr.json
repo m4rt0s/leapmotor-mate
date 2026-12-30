@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Dodaj prošlo punjenje",
     "manual_charge_hint": "Dopunite sesije punjenja od prije nego što ste počeli koristiti Mate kako bi ukupni zbrojevi i izvještaj bili potpuni. Bez SoC-a ili krivulje snage — samo zbrojevi.",
     "manual_charge_when": "Datum / vrijeme",
-    "manual_charge_energy": "Energija (kWh)",
-    "manual_charge_cost": "Trošak",
     "manual_charge_odometer": "Kilometraža",
     "manual_charge_type": "Vrsta",
     "manual_charge_add": "Dodaj punjenje",

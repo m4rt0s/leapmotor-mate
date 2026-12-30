@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Adicionar um carregamento anterior",
     "manual_charge_hint": "Preenche sessões de carregamento de antes de começares a usar o Mate, para que os totais vitalícios e o relatório fiquem completos. Sem SoC nem curva de potência — apenas os totais.",
     "manual_charge_when": "Data / hora",
-    "manual_charge_energy": "Energia (kWh)",
-    "manual_charge_cost": "Custo",
     "manual_charge_odometer": "Conta-quilómetros",
     "manual_charge_type": "Tipo",
     "manual_charge_add": "Adicionar carregamento",

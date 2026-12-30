@@ -1,0 +1,108 @@
+{# Charges from before Mate: one typed by hand (#87), or many from a CSV (#111). The odd job of this page, so two rows at its
+   end, each opening a dialog of its own. Expects `charge_types`, `currency` and `charges_have_odometer`. #}
+<section class="card charge-add" aria-label="{{ t('manual_charge_title') }}">
+  <button type="button" data-add="charge-add" aria-haspopup="dialog">{{ line.icon('plus') }}<span>{{ t('manual_charge_title') }}</span>{{ line.icon('chevron', 'w-4 h-4') }}</button>
+  <button type="button" data-add="charge-import" aria-haspopup="dialog">{{ line.icon('upload') }}<span>{{ t('import_title') }}</span>{{ line.icon('chevron', 'w-4 h-4') }}</button>
+</section>
+
+{% include "partials/_sheet.html" %}
+<dialog class="sheet" id="charge-add" aria-labelledby="charge-add-title" tabindex="-1">
+  <form id="manual-charge-form" novalidate>
+    <header><h2 id="charge-add-title">{{ t('manual_charge_title') }}</h2>
+      <button type="button" class="sheet-x" data-sheet-close aria-label="{{ t('btn_close') }}">{{ line.icon('close') }}</button></header>
+    <div class="sheet-body">
+      <p class="text-[13px] text-slate-400">{{ t('manual_charge_hint') }}</p>
+      <div class="sheet-field"><label for="ca-date">{{ t('manual_charge_when') }}</label>
+        <div class="sheet-row"><div><input id="ca-date" type="date" name="date" max="9999-12-31" required></div><input type="time" name="time" value="12:00" aria-label="{{ t('manual_charge_when') }}"></div></div>
+      <div class="sheet-field"><label for="ca-energy">{{ t('energy') }}</label>
+        <span class="sheet-unit"><input id="ca-energy" type="text" inputmode="decimal" autocomplete="off" name="energy" required><span>kWh</span></span></div>
+      {# #309: the same five types as the edit form; fewer here would let a charge be typed as something it could not be created as. #}
+      <fieldset class="sheet-field"><legend>{{ t('manual_charge_type') }}</legend>
+        <div class="sheet-picks">{% for key, meta in charge_types.items() %}<label><input type="radio" name="charge_type" value="{{ key }}"{% if loop.first %} checked{% endif %}><span>{{ meta.label }}</span></label>{% endfor %}</div></fieldset>
+      <div class="sheet-row">
+        <div class="sheet-field"><label for="ca-cost">{{ t('charge_price_paid') }}</label>
+          <span class="sheet-unit"><input id="ca-cost" type="text" inputmode="decimal" autocomplete="off" name="cost"><span>{{ currency.symbol }}</span></span></div>
+        {# #237: the car's total distance at that charge, offered ONLY where the poller has already added the column: a field that
+           silently drops what you type into it is worse than no field. In the reader's own unit; main.py stores km. #}
+        {% if charges_have_odometer %}
+        <div class="sheet-field"><label for="ca-odometer">{{ t('manual_charge_odometer') }}</label>
+          <span class="sheet-unit"><input id="ca-odometer" type="text" inputmode="decimal" autocomplete="off" name="odometer"><span>{{ dist_unit() }}</span></span></div>
+        {% endif %}
+      </div>
+    </div>
+    <footer><p class="sheet-error" role="alert"></p>
+      <button type="button" data-sheet-close>{{ t('cancel') }}</button><button type="submit">{{ t('manual_charge_add') }}</button></footer>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="charge-import" aria-labelledby="charge-import-title" tabindex="-1">
+  <form id="csv-import-form" novalidate>
+    <header><h2 id="charge-import-title">{{ t('import_title') }}</h2>
+      <button type="button" class="sheet-x" data-sheet-close aria-label="{{ t('btn_close') }}">{{ line.icon('close') }}</button></header>
+    <div class="sheet-body">
+      <p class="text-[13px] leading-relaxed text-slate-400 whitespace-pre-line">{{ t('import_hint') }}</p>
+      <a href="api/charges/import-template.csv" download class="sheet-link inline-flex items-center gap-2 self-start">{{ line.icon('download', 'w-4 h-4') }}{{ t('import_template') }}</a>
+      <div class="sheet-field"><input type="file" name="file" accept=".csv,text/csv" required aria-label="{{ t('import_title') }}"></div>
+      <div id="import-result" class="text-sm" role="status"></div>
+    </div>
+    <footer><p class="sheet-error" role="alert"></p>
+      <button type="button" data-sheet-close>{{ t('cancel') }}</button><button type="submit">{{ t('import_btn') }}</button></footer>
+  </form>
+</dialog>
+<p id="charge-told" role="status" class="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 rounded-lg px-5 py-3 text-sm font-medium empty:hidden" style="background:var(--text);color:var(--page)"></p>
+<script>
+(function () {
+  const add = document.getElementById('charge-add'), bulk = document.getElementById('charge-import');
+  const sheets = { 'charge-add': mateSheet(add), 'charge-import': mateSheet(bulk) };
+  const said = document.getElementById('import-result');
+  // The page is drawn again so that every total counts the new charges; the route's own words are said once it is back.
+  const KEY = 'mate.chargesTold', plain = function (doc) { return doc.body.textContent.replace(/^[\s✓]+/, '').trim(); };
+  function again(text, url) {
+    try { sessionStorage.setItem(KEY, text); } catch (e) { /* blocked storage: it is in all the same */ }
+    if (url) location.href = new URL(url, document.baseURI); else location.reload();
+  }
+  try {
+    const told = document.getElementById('charge-told');
+    told.textContent = sessionStorage.getItem(KEY) || '';
+    sessionStorage.removeItem(KEY);
+    setTimeout(function () { told.textContent = ''; }, 5000);
+  } catch (e) { /* blocked storage */ }
+  let landed = false;                                              // some rows are in: the page is drawn again once the reader has seen the rest
+  document.querySelectorAll('[data-add]').forEach(function (b) {
+    b.addEventListener('click', function () { sheets[b.dataset.add].open(); });
+  });
+
+  add.querySelector('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    const sheet = sheets['charge-add'], f = sheet.form.elements;
+    if (!f.date.value) return sheet.fail({{ t('manual_charge_required')|tojson }}, f.date);
+    if (!f.energy.value.trim()) return sheet.fail({{ t('manual_charge_required')|tojson }}, f.energy);
+    const wrong = [f.energy, f.cost, f.odometer].find(function (n) { return n && n.value.trim() && !/^\d+([.,]\d+)?$/.test(n.value.trim()); });
+    if (wrong) return sheet.fail({{ t('sheet_number')|tojson }}, wrong);
+    const fields = new URLSearchParams(new FormData(sheet.form));
+    ['energy', 'cost', 'odometer'].forEach(function (n) { if (f[n]) fields.set(n, f[n].value.trim().replace(',', '.')); });
+    sheet.busy(true);
+    mateSend('api/charges/manual', fields).then(function (doc) {
+      again(plain(doc), 'charges?highlight=' + doc.querySelector('[data-added]').dataset.added);      // an old one lands far down the list: taken to it
+    }).catch(function (err) { sheet.fail(err.message); sheet.busy(false); });
+  });
+
+  bulk.querySelector('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    const sheet = sheets['charge-import'], file = sheet.form.elements.file;
+    if (!file.files.length) return sheet.fail({{ t('import_no_file')|tojson }}, file);
+    sheet.busy(true);
+    mateSend('api/charges/import', new FormData(sheet.form)).then(function (doc) {
+      // The counts come beside the words: the route's own, in the reader's language.
+      const counts = doc.querySelector('[data-import]').dataset;
+      landed = landed || +counts.added > 0 || +counts.filled > 0;
+      if (landed && !+counts.skipped) return again(plain(doc));
+      said.replaceChildren.apply(said, doc.body.childNodes);
+      file.value = '';
+      sheet.busy(false);
+      said.scrollIntoView({ block: 'nearest' });
+    }).catch(function (err) { sheet.fail(err.message); sheet.busy(false); });
+  });
+  bulk.addEventListener('close', function () { said.replaceChildren(); if (landed) location.reload(); });
+})();
+</script>

@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Vergangenen Ladevorgang hinzufügen",
     "manual_charge_hint": "Trage Ladevorgänge von vor der Nutzung von Mate nach, damit die Gesamtwerte und der Bericht vollständig sind. Kein SoC, keine Leistungskurve — nur die Summen.",
     "manual_charge_when": "Datum / Uhrzeit",
-    "manual_charge_energy": "Energie (kWh)",
-    "manual_charge_cost": "Kosten",
     "manual_charge_odometer": "Kilometerstand",
     "manual_charge_type": "Typ",
     "manual_charge_add": "Ladevorgang hinzufügen",

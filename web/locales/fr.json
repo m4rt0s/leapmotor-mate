@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Ajouter une recharge passée",
     "manual_charge_hint": "Ajoutez les recharges antérieures à votre utilisation de Mate, pour que les totaux et le rapport soient complets. Pas de SoC ni de courbe de puissance — juste les totaux.",
     "manual_charge_when": "Date / heure",
-    "manual_charge_energy": "Énergie (kWh)",
-    "manual_charge_cost": "Coût",
     "manual_charge_odometer": "Compteur",
     "manual_charge_type": "Type",
     "manual_charge_add": "Ajouter la recharge",

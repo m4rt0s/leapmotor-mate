@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Přidat dřívější nabíjení",
     "manual_charge_hint": "Doplňte nabíjení z doby před začátkem používání Mate, aby byly celkové součty a přehled úplné. Bez SoC a průběhu výkonu — jen součty.",
     "manual_charge_when": "Datum / čas",
-    "manual_charge_energy": "Energie (kWh)",
-    "manual_charge_cost": "Cena",
     "manual_charge_odometer": "Stav tachometru",
     "manual_charge_type": "Typ",
     "manual_charge_add": "Přidat nabíjení",

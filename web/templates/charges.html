@@ -86,83 +86,6 @@
   {% include "partials/charging_chart.html" %}
 </div>
 
-<!-- Add a past charge by hand (#87) — backfill pre-Mate sessions so the totals are complete -->
-<div class="card mb-6">
-  <button type="button" onclick="document.getElementById('manual-charge-form').classList.toggle('hidden')"
-          class="flex items-center gap-2 text-sm font-medium text-brand hover:opacity-80">
-    <span class="text-lg">➕</span> {{ t('manual_charge_title') }}
-  </button>
-  <div id="manual-charge-form" class="hidden mt-3 pt-3 border-t border-slate-700/60">
-    <p class="text-[11px] text-slate-500 mb-3">{{ t('manual_charge_hint') }}</p>
-    <form hx-post="api/charges/manual" hx-target="#mc-result" hx-swap="innerHTML" hx-indicator="#mc-spin"
-          hx-on::after-request="if(event.detail.successful){this.reset();setTimeout(function(){location.reload();},800);}"
-          class="flex flex-wrap items-end gap-3">
-      <label class="text-xs text-slate-400">{{ t('manual_charge_when') }}
-        <span class="flex gap-1 mt-1">
-          <input type="date" name="date" required class="bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-2 py-1.5">
-          <input type="time" name="time" value="12:00" class="bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-2 py-1.5">
-        </span>
-      </label>
-      <label class="text-xs text-slate-400">{{ t('manual_charge_energy') }}
-        <input type="number" name="energy" min="0" step="0.01" required placeholder="kWh"
-               class="block mt-1 w-24 bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-2 py-1.5">
-      </label>
-      <label class="text-xs text-slate-400">{{ t('manual_charge_cost') }}
-        {# `currency` is the metadata DICT, not a symbol: printed bare it rendered
-           `{'name': 'Euro', 'symbol': '€', …}`, clipped by the input to `{'name': 'I`. There since
-           this form was written (#87, v1.30.0) and never seen, because nothing renders a template
-           in the suite unless a test asks it to. #}
-        <input type="number" name="cost" min="0" step="0.01" placeholder="{{ currency.symbol }}"
-               class="block mt-1 w-24 bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-2 py-1.5">
-      </label>
-      <label class="text-xs text-slate-400">{{ t('manual_charge_type') }}
-        {# #309 — the add form offers the same five types as the edit panel; offering two here
-           and five there would let a charge be typed as something it could not be created as. #}
-        <select name="charge_type" class="block mt-1 bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-2 py-1.5">
-          {% for key, meta in charge_types.items() %}
-          <option value="{{ key }}">{{ meta.icon }} {{ meta.label }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      {# #237 — the car's total distance at that charge. It is offered ONLY where the poller has
-         already added the column, for the same reason the gross-kWh field is (v3.6.6, found on
-         Silvio's own instance): a field that silently drops what you type into it is worse than no
-         field. Typed in the reader's own unit; main.py converts to km before storing. #}
-      {% if charges_have_odometer %}
-      <label class="text-xs text-slate-400">{{ t('manual_charge_odometer') }}
-        <input type="number" name="odometer" min="0" step="1" placeholder="{{ dist_unit() }}"
-               class="block mt-1 w-24 bg-slate-800 border border-slate-600 text-white text-sm rounded-lg px-2 py-1.5">
-      </label>
-      {% endif %}
-      <button type="submit" class="px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:opacity-90 active:scale-95 transition">{{ t('manual_charge_add') }}</button>
-      <span id="mc-spin" class="htmx-indicator text-brand text-xs">⏳</span>
-      <span id="mc-result" class="text-sm font-medium"></span>
-    </form>
-  </div>
-  <!-- Bulk import from CSV (#111) -->
-  <div class="mt-3 pt-3 border-t border-slate-700/60">
-    <button type="button" onclick="document.getElementById('csv-import-form').classList.toggle('hidden')"
-            class="flex items-center gap-2 text-sm font-medium text-brand hover:opacity-80">
-      <span class="text-lg">📥</span> {{ t('import_title') }}
-    </button>
-    <div id="csv-import-form" class="hidden mt-3">
-      <p class="text-[11px] text-slate-500 mb-2" style="white-space:pre-line">{{ t('import_hint') }}</p>
-      <a href="api/charges/import-template.csv" download
-         class="inline-flex items-center gap-1 text-xs text-brand hover:opacity-80 mb-3">⬇ {{ t('import_template') }}</a>
-      <form hx-post="api/charges/import" hx-encoding="multipart/form-data"
-            hx-target="#import-result" hx-swap="innerHTML" hx-indicator="#import-spin"
-            hx-on::after-request="if(event.detail.successful && !(event.detail.xhr.response||'').includes('⚠')){setTimeout(function(){location.reload();},1500);}"
-            class="flex flex-wrap items-center gap-3">
-        <input type="file" name="file" accept=".csv,text/csv" required
-               class="text-xs text-slate-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-700 file:text-white file:text-xs file:cursor-pointer">
-        <button type="submit" class="px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:opacity-90 active:scale-95 transition">{{ t('import_btn') }}</button>
-        <span id="import-spin" class="htmx-indicator text-brand text-xs">⏳</span>
-      </form>
-      <div id="import-result" class="text-sm mt-2"></div>
-    </div>
-  </div>
-</div>
-
 {# The totals of every charge, in one panel: the energy, the four figures beside it, then the same charges split two
    ways. Global, so hidden while a station filter narrows the list below. #}
 {% if not station and ((stats and stats.session_count) or (ac_dc and ac_dc.total > 0)) %}
@@ -246,6 +169,8 @@
   <div class="text-sm mt-1">{{ t('plug_in_car') }}</div>
 </div>
 {% endif %}
+
+{% include "partials/charge_add.html" %}
 
 <script>
 // Auto-refresh the history when the car ends its charge session. The live panel (#charging-live-panel)

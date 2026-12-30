@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Een eerdere laadbeurt toevoegen",
     "manual_charge_hint": "Vul laadsessies aan van vóór je Mate ging gebruiken, zodat de totalen over de hele periode en het rapport kloppen. Geen SoC of vermogenscurve — alleen de totalen.",
     "manual_charge_when": "Datum / tijd",
-    "manual_charge_energy": "Energie (kWh)",
-    "manual_charge_cost": "Kosten",
     "manual_charge_odometer": "Kilometerstand",
     "manual_charge_type": "Type",
     "manual_charge_add": "Laadbeurt toevoegen",

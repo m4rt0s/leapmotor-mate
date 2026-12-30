@@ -1111,8 +1111,6 @@
     "manual_charge_title": "Add a past charge",
     "manual_charge_hint": "Backfill charging sessions from before you started using Mate, so the lifetime totals and the report are complete. No SoC or power curve — just the totals.",
     "manual_charge_when": "Date / time",
-    "manual_charge_energy": "Energy (kWh)",
-    "manual_charge_cost": "Cost",
     "manual_charge_odometer": "Odometer",
     "manual_charge_type": "Type",
     "manual_charge_add": "Add charge",
