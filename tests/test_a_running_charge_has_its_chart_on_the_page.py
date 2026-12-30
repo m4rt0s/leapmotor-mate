@@ -74,7 +74,7 @@ def test_the_page_draws_the_charge_in_progress(car):
     assert PLUGGED_IN.strftime("%H:%M") in live and "77.1%" in live and "77.5%" in live and "+0.4%" in live, \
         "when it began, the SoC it began from, the SoC now and the gain so far"
     kwh = 0.4 / 100 * db_reader.get_battery_capacity_kwh()
-    assert "⏱ 2 min" in live and f"+{kwh:.1f} kWh" in live, "how long it has run and the energy it gained so far"
+    assert ", 2 min" in live and f"+{kwh:.1f} kWh" in live, "how long it has run and the energy it gained so far"
     ends = (PLUGGED_IN + dt.timedelta(minutes=2 + 196)).strftime("%H:%M")
     assert re.search(rf"Est\. end (\S+ \S+ )?{ends}<", live), "when the car says it ends, as the charging status panel says it"
 
@@ -123,7 +123,7 @@ def test_readings_that_stopped_coming_take_live_down_too(car):
     card = TestClient(main.app).get("/api/charging-chart").text.split("<script>")[0]
     assert 'id="pc-9"' in card and "LIVE" not in card
     assert re.search(r"2\dm ago</span>", card), "the age of the last reading where LIVE was"
-    assert "⏱ 2 min" in card, "the time it has run counts to the last reading, not to now"
+    assert ", 2 min" in card, "the time it has run counts to the last reading, not to now"
     assert "reaching the cloud" not in card, "nothing says the car lost the cloud: nobody knows why the rows stopped"
 
 
@@ -141,7 +141,7 @@ def test_the_card_rounds_as_the_finished_charge_will(car):
     car.db.execute("UPDATE charges SET started_at = ?, start_soc = 52 WHERE id = 9", (began.isoformat(),))
     car.db.commit()
     card = _card()
-    assert "⏱ 42 min" in card and "+4.5 kWh" in card
+    assert ", 42 min" in card and "+4.5 kWh" in card
 
 
 def test_a_finished_charge_leaves_the_panel_empty(car):

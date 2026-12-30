@@ -1,0 +1,64 @@
+{# The scheduled charge's target, as a handle on the battery's own bar: what it holds and where it will stop, on one scale.
+   It goes to the car when the handle is let go (from the keyboard, once the keys rest). Expects `charge_limit`, what the
+   car last reported, or None. The bar is left alone by the polls around it and redraws itself after each one. #}
+<form id="charge-limit" hx-post="api/charge-limit" hx-trigger="limit-send" hx-swap="none" hx-sync="this:queue last">
+  <div class="charge-limit-bar">
+    <span class="charge-limit-track" aria-hidden="true"><i data-goal></i><i data-level></i></span>
+    <input id="cl-input" type="range" name="percent" min="50" max="100" step="1" value="{{ charge_limit or 80 }}" autocomplete="off" aria-label="{{ t('charge_limit') }}">
+  </div>
+  <div class="flex items-center justify-between gap-3 text-sm text-slate-400">
+    {# On the simple scheduler (T03) the plan's target is the official app's upper limit, measured in #436. #}
+    <span data-tip="{{ t('charge_limit_desc') if charge_schedule_advanced else t('charge_limit_desc_simple') }}" tabindex="0">{{ t('charge_limit') }}</span>
+    <span class="whitespace-nowrap"><span id="cl-said" role="status"></span> <b id="cl-now" class="text-white font-semibold" style="font-variant-numeric:tabular-nums">—</b></span>
+  </div>
+  <p id="cl-result" role="alert" class="mt-1 text-sm" hidden></p>
+</form>
+<script>
+(function () {
+  var form = document.getElementById('charge-limit'), input = document.getElementById('cl-input');
+  var now = document.getElementById('cl-now'), said = document.getElementById('cl-said'), wrong = document.getElementById('cl-result');
+  var car = {{ (charge_limit or none)|tojson }}, moved = false, wait = 0, hush = 0;     // car: the limit it is known to have
+  function say(text) { clearTimeout(hush); said.textContent = text; }
+  function draw() {
+    var level = document.querySelector('#battery-card-panel [data-soc]'), shown = car || moved;
+    if (level) {
+      form.style.setProperty('--level', level.dataset.soc + '%');
+      form.style.setProperty('--level-color', level.dataset.socColor);
+      form.classList.toggle('filling', 'filling' in level.dataset);
+    }
+    form.classList.toggle('unset', !shown);      // nobody has said where it stops: the handle is there to be moved, and grey
+    form.style.setProperty('--goal', shown ? input.value + '%' : '0%');
+    now.textContent = shown ? input.value + '%' : '—';
+    input.setAttribute('aria-valuetext', input.value + '%');
+  }
+  function known(limit) { car = limit; input.value = input.defaultValue = limit; draw(); }
+  input.addEventListener('input', function () { moved = true; say(''); wrong.hidden = true; draw(); });
+  input.addEventListener('change', function () {
+    clearTimeout(wait);
+    wait = setTimeout(function () {
+      wait = 0;
+      if (+input.value === car) { moved = false; return; }
+      say({{ t('sheet_saving')|tojson }});
+      htmx.trigger(form, 'limit-send');
+    }, 400);
+  });
+  form.addEventListener('htmx:afterRequest', function (e) {
+    var answer = document.createElement('div');
+    answer.innerHTML = e.detail.xhr && e.detail.xhr.response || '';
+    var took = e.detail.successful && answer.querySelector('[data-ok]'), newer = !!wait;      // moved again meanwhile: that one speaks
+    if (took) car = +took.dataset.ok;
+    if (newer) return;
+    moved = false;
+    known(car || +input.defaultValue);          // refused: back to the limit the car still has
+    say(took ? {{ t('note_saved')|tojson }} : '');
+    if (took) hush = setTimeout(function () { say(''); }, 3000);
+    wrong.hidden = !!took;
+    wrong.replaceChildren.apply(wrong, answer.textContent.trim() ? answer.childNodes : [{{ t('sheet_no_answer')|tojson }}]);
+  });
+  document.body.addEventListener('htmx:afterSwap', function (e) { if (e.target && e.target.id === 'battery-card-panel') draw(); });
+  draw();
+  fetch('api/charge-plan').then(function (r) { return r.json(); }).then(function (plan) {
+    if (plan.charge_limit_percent && !moved) known(plan.charge_limit_percent);
+  }).catch(function () { /* the last one the car reported stays */ });
+})();
+</script>

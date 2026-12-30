@@ -1683,6 +1683,7 @@ async def charges_page(request: Request, highlight: int = 0, station: str = "", 
         stats=stats, total=total, highlight=highlight, back_link=_back_link(back),
         charge_types=db_reader.charge_types_localised(), prices=prices,
         status=status, live=live, session=session, ac_dc=db_reader.get_ac_dc_stats(),
+        charge_limit=db_reader.configured_charge_limit((vehicle or {}).get("vin") or ""),
         unconfirmed=db_reader.unconfirmed_charges_count(),
         unconfirmed_id=db_reader.newest_unconfirmed_charge_id(),   # the banner links to it
         station=station, station_info=station_info,
@@ -7000,7 +7001,7 @@ async def set_charge_limit(request: Request):
         # Mirror the new limit into settings so the Overview hero shows the right "to X%" at once,
         # before the next poll re-reads it from the car.
         db_reader.set_setting("charge_limit_percent", str(percent))
-        return HTMLResponse(f'<span style="color:var(--green)">✓ Limit set to {percent}%</span>')
+        return HTMLResponse(f'<span data-ok="{percent}" style="color:var(--green)">✓ Limit set to {percent}%</span>')
     return HTMLResponse(_cmd_error_html(msg))
 
 

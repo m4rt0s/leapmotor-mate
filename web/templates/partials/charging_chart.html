@@ -1,9 +1,8 @@
 {# The charge in progress, among the cards at the top of the Charges page: the chart a finished charge
    gets, redrawn with every poll of the panel. `live` is None while no charge runs, and the panel stays empty. #}
 {% if live %}
-<div class="card order-3 lg:order-last lg:col-span-3">
+<div class="card mb-6">
   <div class="flex items-center gap-2 mb-1">
-    <span class="text-xl">📈</span>
     <span class="font-semibold text-white">{{ t('charge_profile') }}</span>
     {% include "partials/_live_badge.html" %}
   </div>
@@ -11,7 +10,7 @@
      as the card of a finished charge and the charging status panel write them. #}
   <div class="flex justify-between gap-3 text-xs mb-3">
     <div class="text-slate-500">
-      <div>{{ t('sched_start') }} {{ live.started_at[11:16] }} · ⏱ {{ fmt_dur(live.elapsed_min) }}</div>
+      <div>{{ t('sched_start') }} {{ live.started_at[11:16] }}, {{ fmt_dur(live.elapsed_min) }}</div>
       {% if live.finish %}<div>{{ t('charge_ends_at').format(time=live.finish) }}</div>{% endif %}
     </div>
     {% if live.start_soc is not none and live.soc_now is not none %}
