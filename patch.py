@@ -1036,7 +1036,24 @@ def mate_theme():
         ("!c.closest('.leaflet-container')", "!c.closest('.leaflet-container, .maplibregl-map')")])
 
 
+def tailwind_in_turn():
+    """Tailwind builds its rules in the browser and marks a class as done before its rule exists. When the page changes
+    while a build is starting, the next one takes its list away and those classes never get a rule: in Safari the page
+    came out with no layout at all. Here each build waits for the one before. Not finding the place is an error."""
+    path = WEB / "static" / "vendor" / "tailwind.js"
+    text, old = path.read_text(), "async function pf(r=!1){"
+    if "function pfOne(" not in text:
+        if text.count(old) != 1:
+            raise RuntimeError("tailwind.js: the function that builds the styles is not where it was")
+        path.write_text(text.replace(old, "var pfLast=Promise.resolve();function pf(r=!1){var one=()=>pfOne(r);return pfLast=pfLast.then(one,one)}async function pfOne(r=!1){"))
+    for page in (WEB / "templates").rglob("*.html"):      # a new address, or the phone keeps the copy it has
+        html = page.read_text()
+        if 'vendor/tailwind.js"' in html:
+            page.write_text(html.replace('vendor/tailwind.js"', 'vendor/tailwind.js?v=turn"'))
+
+
 def apply():
+    tailwind_in_turn()
     css = (THEME / "theme.css").read_text() + (THEME / "chrome.css").read_text() + icon_css() + glyph_css()
     spec = importlib.util.spec_from_file_location("light", THEME / "light.py")
     light = importlib.util.module_from_spec(spec)

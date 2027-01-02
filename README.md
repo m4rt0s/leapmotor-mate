@@ -112,3 +112,5 @@ El calendario de Cargas comparte estilo con el de Trayectos (mes y año desplega
 
 Sin probar: los bloques de los coches con generador (`is_reev`), que siguen siendo los de Mate.
 - Estilo compartido: los grises, esquinas y huecos se definen una vez al principio de `theme.css`. `node check_style.mjs <dirección>` recorre todas las páginas y dice cuál no lo sigue (necesita Chrome; solo mira).
+- Tailwind se compila en el navegador y dos compilaciones a la vez se pisan: en Safari las páginas salían sin maquetar (con Chrome no pasaba). `tailwind_in_turn()` (`patch.py`) las pone en fila; si no encuentra el sitio en `tailwind.js`, la construcción falla.
+- Antes de publicar una imagen hay que abrir las páginas también en Safari (simulador de iPhone): `check_style.mjs` solo usa Chrome.
