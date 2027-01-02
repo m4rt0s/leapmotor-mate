@@ -33,7 +33,7 @@ def rgb(match):
 
 HEX = re.compile("#(" + "|".join(COLORS) + ")", re.I)
 
-# 24x24 stroke icons, one per menu entry (by href) and per Trips tile (by class).
+# 24x24 stroke icons, named as Mate's menu entries; also one per Trips tile (by class).
 NAV = {
     ".": '<path d="M13 3 4 14h7l-1 7 9-11h-7z"/>',
     "trips": '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>',
@@ -68,8 +68,7 @@ def mask(paths):
 
 
 def icon_css():
-    rules = [(f'html body .nav-link[href="{h}"] > span:first-child', p) for h, p in NAV.items()]
-    rules += [(f"html body .hero-tile.{c} .hero-ico", p) for c, p in TILES.items()]
+    rules = [(f"html body .hero-tile.{c} .hero-ico", p) for c, p in TILES.items()]
     every = ",".join(s for s, _ in rules)
     before = ",".join(s + "::before" for s, _ in rules)
     out = [f"{every}{{font-size:0;line-height:0}}",
@@ -880,7 +879,7 @@ def charges_page():
                                       ("→ {{ c.ended_at|end_time(c.started_at) if c.ended_at else '' }}", "{% if c.ended_at and c.ended_at != c.started_at %}→ {{ c.ended_at|end_time(c.started_at) }}{% endif %}"),
                                       ("{{ fmt_dur(c.duration_min) }}\n      {% if c.max_power_kw %}· {{ c.max_power_kw|dec(1) }} {{ t('kw_peak') }}{% endif %}\n      · <span", "{% if c.duration_min %}{{ fmt_dur(c.duration_min) }} ·{% endif %}\n      {% if c.max_power_kw %}{{ c.max_power_kw|dec(1) }} {{ t('kw_peak') }} ·{% endif %}\n      <span"),
                                       ("""data-tip="{{ t('soc_unknown_hint') }}" tabindex="0">—</div>""", "data-no-soc></div>"),
-                                      ('<span style="color:{% if is_dc %}#fb923c{% else %}#38bdf8{% endif %};font-weight:700">', '<span class="ac-dc">'),
+                                      ('<span style="color:{% if is_dc %}var(--orange){% else %}var(--sky){% endif %};font-weight:700">', '<span class="ac-dc">'),
                                       ("🔗 {{ c.merged_count }}</span>", "{{ c.merged_count }} {{ t('charge_merge_segments') }}</span>"),
                                       ("{{ soc_start|dec(1) }}% → {{ soc_end|dec(1) }}% {{ soc.change(soc_start, soc_end) }}", "{{ soc_start|dec(1) }} → {{ soc_end|dec(1) }} %")],
         # the name of a place and its address part at the dot, not inside either
@@ -897,11 +896,11 @@ def charges_page():
                                                  ("{% if search_total.battery_kwh and search_total.battery_kwh != search_total.kwh %}", "{% if false %}"),
                                                  ("{{ search_total.kwh | nice }} kWh {{ t('cal_kwh_delivered') }}", "{{ (search_total.kwh + 0.001) | dec(1) }} kWh"),
                                                  ("{% if search_total.has_cost %}", "{% if search_total.has_cost and search_total.cost %}")],
-        "partials/charge_type_badge.html": [('style="background:#f59e0b22;color:#f59e0b;', 'class="ct-unknown" style="background:#f59e0b22;color:#f59e0b;'),
+        "partials/charge_type_badge.html": [('style="background:#f59e0b22;color:var(--amber);', 'class="ct-unknown" style="background:#f59e0b22;color:var(--amber);'),
                                             ('<button type="submit" title="{{ t(\'charge_free_hint\') }}"', '<button type="submit" aria-pressed="{{ \'true\' if charge.is_free else \'false\' }}" title="{{ t(\'charge_free_hint\') }}"')],
         "partials/charges_calendar_month.html": [("{% if total.battery_kwh and total.battery_kwh != total.kwh %}", "{% if false %}"), ("{% if total.has_cost %}", "{% if total.has_cost and total.cost %}"),
             ('title="{{ t(\'charges_calendar_prev\') }}"\n', 'title="{{ t(\'charges_calendar_prev\') }}" aria-label="{{ t(\'charges_calendar_prev\') }}"\n'), ('title="{{ t(\'charges_calendar_next\') }}"\n', 'title="{{ t(\'charges_calendar_next\') }}" aria-label="{{ t(\'charges_calendar_next\') }}"\n'),
-            ("{{ cell.kwh }}</span>", "{{ cell.kwh | dec(1) }} kWh</span>"), ("{{ cell.kwh | nice }}</span>", "{{ cell.kwh | dec(1) }} kWh</span>"), ("{{ cell.count }}⚡</span>", "×{{ cell.count }}</span>"),
+            ("{{ cell.kwh|nice }}</span>", "{{ cell.kwh | dec(1) }} kWh</span>"), ("{{ cell.kwh | nice }}</span>", "{{ cell.kwh | dec(1) }} kWh</span>"), ("{{ cell.count }}⚡</span>", "×{{ cell.count }}</span>"),
             # the month's figures, each under its name, as the trips calendar heads them
             ('<span class="text-slate-400">{{ total.count }} ', '<span data-tip="{{ \'Cargas\' if t(\'charges_title\') == \'Cargas\' else \'Charges\' }}">{{ total.count }}</span><span class="hidden">'),
             ('<span class="text-yellow-400 font-semibold" title="{{ t(\'cal_kwh_delivered_help\') }}">{{ total.kwh | nice }} kWh {{ t(\'cal_kwh_delivered\') }}</span>', '<span data-tip="{{ \'Energía\' if t(\'charges_title\') == \'Cargas\' else \'Energy\' }}">{{ (total.kwh + 0.001) | dec(1) }} kWh</span>'),
@@ -1027,6 +1026,16 @@ def honest():
         ("{%- if chart.asleep_min >= 1 %}", "{%- if false %}"), ("{%- if chart.silent_min >= 1 %}", "{%- if false and true %}")])
 
 
+def mate_theme():
+    """Mate's own theme and menu (since 5.16): open as the device does until told otherwise, keep what was chosen
+    with this theme's earlier buttons, and take our maps for what they are: nothing to load again."""
+    swap("templates/partials/_palette.html", [
+        ("return localStorage.getItem(KEY); }", "return localStorage.getItem(KEY) || localStorage.getItem('theme-mode') || 'auto'; }"),
+        ("catch (e) { return null; } }\n      function choice()", "catch (e) { return 'auto'; } }\n      function choice()"),
+        ("localStorage.getItem('lm_menu_folded') === '1'", "(localStorage.getItem('lm_menu_folded') ?? localStorage.getItem('side-min')) === '1'"),
+        ("!c.closest('.leaflet-container')", "!c.closest('.leaflet-container, .maplibregl-map')")])
+
+
 def apply():
     css = (THEME / "theme.css").read_text() + (THEME / "chrome.css").read_text() + icon_css() + glyph_css()
     spec = importlib.util.spec_from_file_location("light", THEME / "light.py")
@@ -1034,6 +1043,7 @@ def apply():
     spec.loader.exec_module(light)
     css += light.derive(css) + (THEME / "light.css").read_text()
     js = (THEME / "theme.js").read_text()
+    mate_theme()
     events_in_pages()
     events_log()
     map_page()

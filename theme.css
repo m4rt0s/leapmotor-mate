@@ -37,11 +37,11 @@ html body .max-w-3xl, html body .max-w-4xl, html body .max-w-5xl { margin-left:a
 
 /* Phone drawer, grouped */
 html body #sidebar { background:var(--side); border-color:var(--line); }
-#sidebar .group { font-size:.75rem; color:var(--muted); padding:14px 12px 4px; }
+html body #sidebar .nav-group { padding:14px 12px 4px; }
 html body .nav-link { border-radius:10px; padding:.5rem .75rem; }
 html body .nav-link:hover { background:var(--surface); }
 html body .nav-link.active { background:var(--raised); color:var(--text); }
-html body .nav-link > span:first-child { width:20px; flex-shrink:0; }
+html body .nav-link > svg { flex-shrink:0; }
 
 /* ── Surfaces: no borders, no boxes inside boxes ──────── */
 html body .card { background:var(--surface); border-color:transparent; border-radius:var(--r-card); }
@@ -96,9 +96,7 @@ html body :is(#demo-bar, #unconfigured-bar, #beta-bar, #desktop-bar, #auth-bar) 
   width:min(61rem, calc(100% - 2rem)); margin:.75rem auto 0; padding:.55rem .6rem .55rem .875rem !important; border-radius:.875rem;
   background:var(--control) !important; color:var(--text) !important; box-shadow:none !important; font-size:.8125rem !important; font-weight:400 !important; line-height:1.45 !important; text-align:left !important; }
 html body #beta-bar { --tone:#a78bfa; } html body #desktop-bar { --tone:#5b93ff; } html body #auth-bar { --tone:#f87171; }
-html body :is(#demo-bar, #unconfigured-bar, #beta-bar, #desktop-bar, #auth-bar)::before {
-  content:''; flex:none; width:1.15rem; height:1.15rem; background:var(--tone); -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 22 20H2zM12 10v4M12 17h.01'/%3E%3C/svg%3E") center/contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 22 20H2zM12 10v4M12 17h.01'/%3E%3C/svg%3E") center/contain no-repeat; }
-html body :is(#demo-bar, #beta-bar, #desktop-bar)::before { -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E"); }
+html body :is(#demo-bar, #unconfigured-bar, #beta-bar, #desktop-bar, #auth-bar) svg { flex:none; width:1.15rem; height:1.15rem; color:var(--tone); }
 html body :is(#demo-bar, #unconfigured-bar, #beta-bar, #desktop-bar, #auth-bar) > span { flex:1; min-width:0; }
 html body :is(#demo-bar, #unconfigured-bar, #beta-bar, #desktop-bar, #auth-bar) > span .mi { display:none; }
 html body :is(#demo-bar, #unconfigured-bar, #beta-bar, #desktop-bar, #auth-bar) :is(a, button) {
@@ -128,7 +126,7 @@ html body main .card div.bg-slate-900.rounded-lg:not(:has(input, select, button)
 /* The car keeps the stage without pushing the battery off the screen */
 html body #hero-card .relative.flex-1 { min-height:15rem; }
 html body #hero-card .relative.flex-1 img { max-height:15rem; }
-html body main .card div[style*="background:#1f2229"]:not(.cal-day):not(.aspect-square) { background:transparent !important; padding-left:0 !important; }
+html body main .card div[style*="background:var(--page)"]:not(.cal-day):not(.aspect-square) { background:transparent !important; padding-left:0 !important; }
 
 /* ---- Following my-tesla: day-grouped lists, white figures, one left edge ---- */
 html body main { scrollbar-gutter:stable; }
@@ -170,7 +168,7 @@ html body :is(#recent, #trips-day-drawer, #charges-day-drawer) .charge-kwh * , h
 html body[data-page="statistics"] main .grid ~ .grid :is(.stat-value, .text-2xl, .text-3xl) { font-size:1.5rem !important; }
 html body[data-page="vehicle"] main .card .grid > div { background:transparent !important; padding-left:0 !important; }
 /* The whole menu fits a laptop screen without scrolling */
-@media (min-width:768px) { html body #sidebar .nav-link { padding-top:.3rem; padding-bottom:.3rem; } #sidebar .group { padding-top:9px; padding-bottom:2px; } html body #sidebar nav > * { margin-top:0; margin-bottom:1px; } }
+@media (min-width:768px) { html body #sidebar .nav-link { padding-top:.3rem; padding-bottom:.3rem; } html body #sidebar .nav-group { padding-top:9px; padding-bottom:2px; } html body #sidebar nav > * { margin-top:0; margin-bottom:1px; } }
 /* Trips: totals on top, then the list / calendar switch */
 html body .view-off { display:none !important; }
 #views { display:inline-flex; gap:4px; padding:4px; border-radius:12px; background:var(--surface); margin-bottom:.5rem; }
@@ -1264,6 +1262,9 @@ html body .ch-add > div { margin-top:.75rem; padding:1rem; border-radius:12px; b
 @media (max-width:640px) {
   html body .ch-step, html body .ch-zoom-b { width:1.75rem; }
   html body .ch-nav { flex-wrap:nowrap; gap:0; }
+  /* five 44px targets and a date do not fit a phone: the zoom sits at the end of the next row, beside Fold stops */
+  html body .ch-when { position:relative; }
+  html body .ch-zoom { position:absolute; right:0; bottom:0; margin:0; }
   html body .ch-date summary { font-size:.8125rem; padding:.45rem .25rem; }
 }
 @media (max-width:640px) { html body .ch-date > form { left:-1.5rem; } }

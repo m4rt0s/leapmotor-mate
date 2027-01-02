@@ -111,6 +111,8 @@ La letra del sistema. La jerarquía sale del tamaño y del peso.
 - **Bordes compartidos.** En una columna de tarjetas, los títulos, las escalas y los mapas llegan al mismo relleno (1,25rem). Las áreas de dibujo de dos gráficas seguidas empiezan y acaban en el mismo punto, con el mismo hueco a cada lado. Se comprueba midiendo, no a ojo.
 - Filas en una lista antes que mosaicos de tarjetas. Iconos y textos de una fila, alineados igual en todas.
 - Barra lateral completa a la izquierda, plegable a iconos; en móvil es un cajón con el botón arriba a la izquierda. No hay menú «Más».
+- En el móvil una fila de controles no pasa del ancho de la tarjeta. Si no cabe con botones de 44 px, el grupo menos usado baja a la fila siguiente, a la derecha (el zoom de Gráficos, junto a «Fold stops»).
+- Cada aviso lleva un solo icono, el que dibuja Mate; el tema solo le da tamaño y color.
 - Listas largas: de 25 en 25 al bajar, con un aviso suave de carga.
 - El detalle de un trayecto o una carga es una página propia: título y datos, cifras y gráficas. El mapa va arriba en un trayecto (el recorrido es la noticia) y al final en una carga.
 - Todo se diseña también para móvil. Se comprueba a 375–390 px y en escritorio, en claro y oscuro, sin desplazamiento horizontal.

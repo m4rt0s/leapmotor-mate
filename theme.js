@@ -1,72 +1,14 @@
-/* Theme and sidebar choices, read before the page paints (this script loads in the head). */
-(function () {
-  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: light)');
-  /* The page arrives with Mate's own markup and is rearranged here once it is parsed. It stays unpainted
-     until then, so the old one is never seen; the timer shows it anyway if something above fails. */
-  root.classList.add('theme-loading');
-  setTimeout(function () { root.classList.remove('theme-loading'); }, 1500);
-  function read(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
-  function write(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
-  function apply() {
-    const mode = read('theme-mode') || 'auto';
-    root.dataset.theme = mode === 'auto' ? (system.matches ? 'light' : 'dark') : mode;
-    document.querySelectorAll('.side-theme button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.mode === mode); });
-  }
-  apply();
-  system.addEventListener('change', apply);
-  root.classList.toggle('side-min', read('side-min') === '1');
-  function svg(d) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>'; }
-  document.addEventListener('DOMContentLoaded', function () {
-    const bar = document.getElementById('sidebar'), last = bar && bar.querySelector('nav');
-    if (!last) return;
-    const es = root.lang !== 'en' && /Resumen/.test(bar.textContent);
-    const modes = [['light', es ? 'Claro' : 'Light', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5"/>'],
-                   ['dark', es ? 'Oscuro' : 'Dark', '<path d="M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z"/>'],
-                   ['auto', es ? 'Automático' : 'Automatic', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']];
-    const tools = document.createElement('div');
-    tools.className = 'side-tools';
-    tools.innerHTML = '<div class="side-theme" role="group" aria-label="' + (es ? 'Tema' : 'Theme') + '">' + modes.map(function (m) {
-      return '<button type="button" data-mode="' + m[0] + '" title="' + m[1] + '" aria-label="' + m[1] + '">' + svg(m[2]) + '</button>';
-    }).join('') + '</div><button type="button" class="side-fold">' + svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/>') + '</button>';
-    last.after(tools);
-    const fold = tools.querySelector('.side-fold'), theme = tools.querySelector('.side-theme');
-    function label() {
-      const min = root.classList.contains('side-min');
-      fold.title = min ? (es ? 'Desplegar el menú' : 'Expand menu') : (es ? 'Plegar el menú' : 'Collapse menu');
-      fold.setAttribute('aria-label', fold.title);
-      bar.querySelectorAll('.nav-link').forEach(function (a) { a.title = min ? a.textContent.trim() : ''; });
-    }
-    fold.addEventListener('click', function () {
-      write('side-min', root.classList.toggle('side-min') ? '1' : '0');
-      label();
-      window.dispatchEvent(new Event('resize'));
-    });
-    theme.addEventListener('click', function (e) {
-      const b = e.target.closest('button');
-      if (!b) return;
-      // folded there is room for one button: it steps through the three
-      const mode = root.classList.contains('side-min') && matchMedia('(min-width:768px)').matches
-        ? modes[(modes.findIndex(function (m) { return m[0] === b.dataset.mode; }) + 1) % 3][0] : b.dataset.mode;
-      write('theme-mode', mode);
-      apply();
-    });
-    apply();
-    label();
-  });
-})();
+/* The page arrives with Mate's own markup and is rearranged here once it is parsed. It stays unpainted
+   until then, so the old one is never seen; the timer shows it anyway if something below fails. */
+document.documentElement.classList.add('theme-loading');
+setTimeout(function () { document.documentElement.classList.remove('theme-loading'); }, 1500);
 
 /* Extends Mate's own Tailwind config, so every slate-* utility picks up the new neutrals. */
 (function () {
   const config = tailwind.config || {};
   const theme = (config.theme = config.theme || {});
   const extend = (theme.extend = theme.extend || {});
-  extend.colors = Object.assign({}, extend.colors, {
-    brand: '#2cc4b1',
-    slate: {
-      100: '#eff0f2', 200: '#e0e2e6', 300: '#c6cad1', 400: '#a6abb3', 500: '#a3a9b3',
-      600: '#383b41', 700: '#40454f', 750: '#323640', 800: '#262930', 900: '#1f2229', 950: '#08090a'
-    }
-  });
+  extend.colors = Object.assign({}, extend.colors, { brand: '#2cc4b1' });
   extend.fontFamily = Object.assign({}, extend.fontFamily, {
     sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI Variable Text"', '"Segoe UI"', 'Roboto', 'system-ui', 'sans-serif']
   });
@@ -105,7 +47,6 @@
     if (!EMOJI.test(text)) return;
     const el = node.parentElement;
     if (!el || el.closest('script, style, textarea, [contenteditable="true"]')) return;
-    if (el.matches('.nav-link > span:first-child')) { node.nodeValue = ''; return; }
     EMOJI.lastIndex = 0;
     const found = (text.match(EMOJI) || []).map(function (e) { return e.replace(/[\u{FE0F}\u{200D}\u{20E3}]/gu, ''); });
     let rest = text.replace(EMOJI, '').replace(/^\s*\+\s*(?=\S)/, '').replace(/ {2,}/g, ' ');
@@ -166,28 +107,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     clean(document.body);
     document.title = document.title.replace(EMOJI, '').trim();
-    navigation();
   });
-
-  /* The whole menu stays in Mate's left sidebar (a drawer on phones), grouped under headings.
-     The links are Mate's own, so they stay translated. */
-  function navigation() {
-    const nav = document.querySelector('#sidebar nav');
-    if (!nav) return;
-    const link = function (href) { return nav.querySelector('.nav-link[href="' + href + '"]'); };
-    const es = link('trips') && link('trips').textContent.includes('Trayectos');
-    const L = es ? { drive: 'Actividad', data: 'Análisis', car: 'Coche' } : { drive: 'Activity', data: 'Insights', car: 'Car' };
-    ['.', 'trips', 'charges', 'statistics', 'commands', 'vehicle'].forEach(function (h) { const a = link(h); if (a) nav.appendChild(a); });
-    [[L.drive, ['map', 'events', 'wallbox', 'reev', 'fuel']],
-     [L.data, ['battery', 'report', 'costs']],
-     [L.car, ['scheduling', 'prepare-car', 'navigation', 'maintenance']]].forEach(function (g) {
-      const links = g[1].map(link).filter(Boolean);
-      if (!links.length) return;
-      const h = document.createElement('div'); h.className = 'group'; h.textContent = g[0]; nav.appendChild(h);
-      links.forEach(function (a) { nav.appendChild(a); });
-    });
-    ['settings', 'logout'].forEach(function (h) { const a = link(h); if (a) nav.appendChild(a); });
-  }
 })();
 
 /* Trips and Charges open on the list itself, grouped by day, as the rest of the page moves below it.
@@ -1604,7 +1524,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const menu = document.getElementById('mobile-menu-btn'), close = document.getElementById('close-sidebar');
   const header = menu && menu.closest('header');
   if (!header || !close) return;
-  const brand = Array.from(header.children).find(function (c) { return !c.contains(menu); });
+  const brand = menu.nextElementSibling;
   const label = close.parentElement.firstElementChild;
   if (!brand || label === close) return;
   brand.classList.add('drawer-brand');

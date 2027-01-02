@@ -1,6 +1,6 @@
 # Tema propio para LeapMotor Mate
 
-> A redesign of [LeapMotor Mate](https://github.com/ProtossBlaster/leapmotor-mate) as a layer over the official image. It is a personal theme, not part of Mate and not supported by its author. Notes are in Spanish. Written for Mate 5.15.3. AGPL-3.0, like Mate; `maplibre/` has its own licence.
+> A redesign of [LeapMotor Mate](https://github.com/ProtossBlaster/leapmotor-mate) as a layer over the official image. It is a personal theme, not part of Mate and not supported by its author. Notes are in Spanish. Written for Mate 5.16.2. AGPL-3.0, like Mate; `maplibre/` has its own licence.
 
 Capa sobre la imagen oficial, sin fork (Trayectos y Cargas abren con los últimos 30 días agrupados por día): menú completo en la barra lateral izquierda (cajón en el móvil) y una columna centrada,
 cifras y listas sin cajas y sin emojis (`theme.js` los quita en la página, también los que llegan por HTMX). `patch.py` corre como comando del contenedor: cambia la paleta,
@@ -9,7 +9,7 @@ añade `theme.css` y `theme.js` a las páginas y arranca `/run.sh`. Si falla, Ma
 Probar en local con datos de demo:
 
 ```bash
-docker run --rm -e MATE_DEMO=1 -p 127.0.0.1:4556:4000 -v "$PWD":/theme:ro ghcr.io/protossblaster/leapmotor-mate:5.15.3 python3 /theme/patch.py
+docker run --rm -e MATE_DEMO=1 -p 127.0.0.1:4556:4000 -v "$PWD":/theme:ro ghcr.io/protossblaster/leapmotor-mate:5.16.2 python3 /theme/patch.py
 ```
 
 ## Imagen propia
@@ -17,7 +17,7 @@ docker run --rm -e MATE_DEMO=1 -p 127.0.0.1:4556:4000 -v "$PWD":/theme:ro ghcr.i
 `Dockerfile` hace una imagen con el tema ya aplicado sobre la oficial, fijada por digest. Si el tema no encaja, la construcción falla en vez de arrancar con el aspecto original.
 
 ```bash
-docker buildx build --platform linux/amd64 -t leapmotor-mate-tema:5.15.3-tema.N --load .
+docker buildx build --platform linux/amd64 -t leapmotor-mate-tema:5.16.2-tema.N --load .
 ```
 
 Con otra versión de Mate se cambia el `FROM` y se compara el resultado con la imagen anterior: solo deben aparecer los cambios de Mate.
@@ -48,10 +48,10 @@ La página de un trayecto es `trip_page.html`, que `patch.py` (`trip_page()`) in
 Eventos abre en una vista por días (`theme_day.py` y `day.html`): cifras, barra de 24 h y línea de tiempo con los eventos de cada tramo. El registro original de Mate, con sus filtros y mapa, está en la pestaña «Registro». Usa funciones internas de `db_reader`: si una versión nueva las cambia, queda solo el registro.
 La pestaña Registro lleva el estilo de la vista por días; las líneas que unen inicio y fin solo salen al pulsar el icono de un evento. Carga de 25 en 25, y el botón de mapa de cada fila abre un mapa pequeño debajo (sustituye al mapa lateral). Filtros: buscador + botón de fecha (rangos y desde/hasta dentro), categorías con icono (al elegir una se queda sola) y los eventos concretos solo con una categoría elegida; sin «Filtros avanzados». Mapa: la leyenda son botones de capas arriba (rutas, sitios, coche, recargas), los dos contadores están en «Opciones», botones «Ver todo» e «Ir al coche», y teselas oscuras con agua y verde distinguibles. Vehículo: arriba el render oficial del coche (`api/car-picture`, con lo que esté abierto) y debajo el coche visto desde arriba con la presión en cada rueda, puertas abiertas, ventanillas y maletero marcados, y el resto en una lista (`vehicle_status.html`; si la plantilla de Mate cambia, se queda la original).
 
-La barra lateral se pliega a iconos y tiene tema claro, oscuro o automático (se guarda en el navegador). El claro se genera a partir del oscuro (`light.py`) más unos ajustes en `light.css`; los controles van en `chrome.css`.
+Plegar la barra, los grupos del menú y elegir tema (claro, oscuro o automático) los trae Mate desde la 5.16, que incluyó nuestro PR 562. El tema ya no lleva sus propios botones: `chrome.css` solo da estilo a los de Mate, y `mate_theme()` (`patch.py`) hace que empiece en automático, respeta lo elegido con los botones antiguos y evita que los mapas recarguen la página al cambiar de tema. El claro de nuestras páginas se genera a partir del oscuro (`light.py`) más unos ajustes en `light.css`.
 - Vehículo, gráfica de presiones: arriba la mínima diaria de cada rueda, justo debajo la temperatura exterior mínima, unidas por una guía vertical; sin recuadro flotante: los valores del día bajo el ratón se leen en las claves de arriba. Pulsar una rueda la deja sola (otra vez, todas). La temperatura del día (mínima y máxima) se lee en la línea del título de su gráfica.
 - La escala de la gráfica de presión se ajusta a las ruedas que se muestran.
-- Versión: hecho para Mate 5.15.3. Antes de la 5.15.2 no se aplica el Resumen nuevo (queda el de antes) y falta el total de V2L, porque la 5.15.2 cambió los datos del V2L (en 5.15 la cabecera de la gráfica de presiones cambió y el título del menú se ajusta a una línea).
+- Versión: hecho para Mate 5.16.2 y no sirve para versiones anteriores a la 5.16, que no traen el menú ni el cambio de tema. Antes de la 5.15.2 no se aplica el Resumen nuevo (queda el de antes) y falta el total de V2L, porque la 5.15.2 cambió los datos del V2L (en 5.15 la cabecera de la gráfica de presiones cambió y el título del menú se ajusta a una línea).
 - Comandos (desde 5.15.1): solo CSS sobre el marcado de Mate. Cada mando es una fila (icono, nombre y estado, botón); los ids y lo que envía cada botón no se tocan. El estado «Encendido» no se ha podido ver en la demo, que no aplica las órdenes.
 - Comandos: los niveles (asientos, volante, ventanillas) se muestran como opciones; theme.js pone el valor en el control original de Mate y lanza sus eventos. Los modos de clima son fichas (el botón original, a todo el tamaño).
 - Comandos: cada asiento es un solo control (ventilar 3·2·1, apagado, calentar 1·2·3); al cambiar de lado manda primero apagar el otro y solo sigue si sale bien. Los dos retrovisores comparten orden en Mate y son una fila.
